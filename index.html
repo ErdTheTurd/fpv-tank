@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FPV Tank — Red Acre</title>
+  <title>FPV Tank, Red Acre</title>
   <link rel="icon" href="favicon.svg">
   <link rel="stylesheet" href="css/fieldbook.css">
 </head>
@@ -18,17 +18,25 @@
         <path d="M30 820 H140 M40 860 H90 M1460 840 H1572 M1500 870 H1584"/>
         <path d="M36 200 V280 M28 480 V560 M1568 220 V310 M1576 500 V590"/>
       </g>
-      <g fill="var(--khaki)" stroke="var(--ink)" stroke-width="3">
-        <circle cx="150" cy="120" r="11"/>
-        <circle cx="1460" cy="128" r="11"/>
-        <circle cx="168" cy="760" r="10"/>
-        <circle cx="1444" cy="748" r="10"/>
-        <circle cx="80" cy="420" r="9"/>
-        <circle cx="1528" cy="430" r="9"/>
+      <g fill="none" stroke="var(--rust)" stroke-width="4" opacity="0.85">
+        <path d="M40 160 C180 190 90 240 40 310"/>
+        <path d="M70 700 C40 760 120 820 30 860"/>
+        <path d="M1500 180 C1540 260 1480 340 1560 420"/>
+        <path d="M1460 640 C1520 700 1470 780 1550 830"/>
+        <path d="M220 40 H520 M980 24 H1300 M300 870 H640"/>
+      </g>
+      <g fill="var(--rust)" stroke="var(--ink)" stroke-width="3">
+        <ellipse cx="148" cy="118" rx="9" ry="11" transform="rotate(-8 148 118)"/>
+        <ellipse cx="1466" cy="132" rx="12" ry="9" transform="rotate(6 1466 132)"/>
+        <ellipse cx="170" cy="762" rx="8" ry="10"/>
+        <ellipse cx="1440" cy="744" rx="11" ry="8" transform="rotate(-4 1440 744)"/>
+        <ellipse cx="78" cy="418" rx="8" ry="10"/>
+        <ellipse cx="1532" cy="436" rx="10" ry="7"/>
       </g>
     </svg>
     <svg id="glass" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
-      <path fill="rgba(36,31,28,0.55)" fill-rule="evenodd" d="M0 0 H1600 V900 H0 Z M800 450 m-290 0 a290 240 0 1 0 580 0 a290 240 0 1 0 -580 0"/>
+      <path fill="none" stroke="var(--ink)" stroke-width="8" d="M560 150 C700 90 980 80 1120 160 C1280 250 1320 520 1240 680 C1140 840 760 860 560 760 C380 660 360 280 560 150"/>
+      <path fill="none" stroke="var(--ink)" stroke-width="3" d="M600 190 C760 140 1040 150 1160 230"/>
     </svg>
   </div>
   <div id="hud" hidden>
@@ -45,7 +53,7 @@
         <path d="M0 -42 V-24 M0 24 V42 M-42 0 H-24 M24 0 H42 M-7 -30 H7 M-7 30 H7"/>
       </g>
     </svg>
-    <div id="hint">W S drive · A D hull · mouse the gun · click to fire · right mouse for the glass</div>
+    <div id="hint">W S drive. A D hull. Mouse lays the gun. Click fires. Right mouse holds the sight.</div>
     <div id="pings"></div>
     <div class="portrait-card">
       <div id="hud-fig"></div>
@@ -69,6 +77,8 @@
         <h1>FPV TANK</h1>
         <p class="where">Red Acre, late light</p>
       </header>
+      <i class="dogear"></i>
+      <i class="stain"></i>
       <div>
         <div class="plate">
           <i class="tape a"></i>
@@ -78,7 +88,7 @@
             <strong id="plate-name">Marlow</strong>
             <span>Commander</span>
           </div>
-          <div class="mount-label">Mount — Cudgel</div>
+          <div class="mount-label">Mount: Cudgel</div>
           <div id="plate-tank"></div>
         </div>
       </div>

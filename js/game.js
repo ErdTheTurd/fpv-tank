@@ -51,7 +51,10 @@ export function createGame(canvas, palette, hooks) {
   let last = 0;
   let phase = "menu";
   let suppressLock = false;
-  let sensitivity = 0.00155;
+  let sensitivity = 0.0024;
+  let lookDx = 0;
+  let lookDy = 0;
+  let shake = 0;
   let zoomHold = false;
   let recoil = 0;
   let score = 0;
@@ -173,11 +176,24 @@ export function createGame(canvas, palette, hooks) {
   function onMouseMove(event) {
     if (!player || phase !== "playing") return;
     if (document.pointerLockElement !== canvas) return;
-    const scale = camera.fov / BASE_FOV;
-    const sens = sensitivity * scale;
-    player.turretYaw -= event.movementX * sens;
-    player.gunPitch += event.movementY * sens;
+    // Same raw accumulation as RedHot: pixel deltas, no smoothing, applied once a frame.
+    lookDx += event.movementX || 0;
+    lookDy += event.movementY || 0;
+  }
+
+  function applyLook() {
+    if (!player) return;
+    const zoom = camera.fov / BASE_FOV;
+    const sens = sensitivity * zoom;
+    player.turretYaw -= lookDx * sens;
+    player.gunPitch += lookDy * sens;
     player.gunPitch = Math.max(-0.52, Math.min(0.24, player.gunPitch));
+    lookDx = 0;
+    lookDy = 0;
+  }
+
+  function kick(amount) {
+    shake = Math.min(1.4, shake + amount);
   }
 
   function onMouseDown(event) {
@@ -205,6 +221,8 @@ export function createGame(canvas, palette, hooks) {
     if (document.pointerLockElement !== canvas && phase === "playing") {
       phase = "paused";
       zoomHold = false;
+      lookDx = 0;
+      lookDy = 0;
       audio.engine(0);
       hooks.onPhase("paused", summary());
     }
@@ -226,6 +244,7 @@ export function createGame(canvas, palette, hooks) {
     cockpitMats = makePaint(palette.charcoal, palette.charcoal, 0);
     cockpit = createCockpit(cockpitMats.steel);
     cockpit.traverse((obj) => { obj.frustumCulled = false; });
+    cockpitMats.steel.uniforms.uLight.value = 0.32;
     camera.add(cockpit);
   }
 
@@ -600,6 +619,14 @@ export function createGame(canvas, palette, hooks) {
       dir.z = z;
     }
     pos.addScaledVector(dir, 0.45);
+    spawnPuff({ x: pos.x, y: pos.y, z: pos.z }, owner === "player" ? 2.6 : 1.15);
+    if (owner === "player") {
+      spawnPuff({
+        x: pos.x - dir.x * 1.4,
+        y: pos.y - dir.y * 1.4 + 0.2,
+        z: pos.z - dir.z * 1.4,
+      }, 1.8);
+    }
     const inherit = owner === "player" ? { x: player.vx, z: player.vz } : { x: 0, z: 0 };
     shells.push({
       pos: { x: pos.x, y: pos.y, z: pos.z },
@@ -627,6 +654,7 @@ export function createGame(canvas, palette, hooks) {
     player.shots += 1;
     recoil = 1;
     fireFrom(player, GUN, "player", 0);
+    kick(0.7);
     audio.shot();
   }
 
@@ -695,8 +723,9 @@ export function createGame(canvas, palette, hooks) {
     tank.flash.value = 1;
     if (tank.id === "player") {
       hooks.onHit();
+      kick(1);
       audio.clank();
-      say("Hull — " + plateWords(armor.plate));
+      say("Hull " + plateWords(armor.plate));
       if (tank.hp <= 0) {
         tank.hp = 0;
         lose();
@@ -707,7 +736,7 @@ export function createGame(canvas, palette, hooks) {
       player.hits += 1;
       markedT = 0.14;
     }
-    say("Rook — " + plateWords(armor.plate));
+    say("Rook " + plateWords(armor.plate));
     if (tank.hp <= 0) wreck(tank, shell.owner === "player");
     else audio.clank();
   }
@@ -726,7 +755,10 @@ export function createGame(canvas, palette, hooks) {
       if (spawnT <= 0) spawnWave(wave);
     }
 
+    applyLook();
+    const prevReload = player.reload;
     player.reload = Math.max(0, player.reload - dt);
+    if (prevReload > 0 && player.reload === 0) audio.clank();
     const turn = (keys.has("KeyA") ? 1 : 0) - (keys.has("KeyD") ? 1 : 0);
     const rate = 1.32 * (0.4 + 0.6 * (1 - Math.min(1, Math.abs(player.speed) / 9)));
     player.yaw += turn * rate * dt;
@@ -815,8 +847,10 @@ export function createGame(canvas, palette, hooks) {
       if (puff.life <= 0) continue;
       puff.life -= dt;
       const k = Math.max(0, puff.life / 0.5);
-      puff.mesh.scale.setScalar(puff.max * (1.1 - k));
-      puff.mat.opacity = k * 0.8;
+      const eased = 1 - k * k;
+      puff.mesh.position.y += dt * 1.1;
+      puff.mesh.scale.setScalar(puff.max * (0.4 + eased * 1.5));
+      puff.mat.opacity = k * 0.9;
       puff.mesh.lookAt(cam);
       if (puff.life <= 0) puff.mesh.visible = false;
     }
@@ -829,6 +863,13 @@ export function createGame(canvas, palette, hooks) {
     const zoomed = zoomHold;
     camera.fov = THREE.MathUtils.damp(camera.fov, zoomed ? 26 : BASE_FOV, 12, dt);
     camera.updateProjectionMatrix();
+    shake *= Math.exp(-dt * 8);
+    const step = Math.floor(performance.now() / 40);
+    const frac = (n) => n - Math.floor(n);
+    const jx = frac(Math.sin(step * 12.9898) * 43758.5453);
+    const jy = frac(Math.sin(step * 78.233) * 24634.6345);
+    const kickAmt = shake * shake;
+    camera.position.set((jx - 0.5) * kickAmt * 0.055, (jy - 0.5) * kickAmt * 0.04, 0);
     audio.engine(Math.min(1, Math.abs(player.speed) / 9));
   }
 

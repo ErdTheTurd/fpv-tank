@@ -36,7 +36,6 @@ Then open `http://localhost:8080`.
 ## Credits
 
 - [Three.js](https://threejs.org/) r170, MIT. See `vendor/three.LICENSE`.
-- [Patrick Hand](https://fonts.google.com/specimen/Patrick+Hand) by Patrick Wagesreiter, SIL Open Font License. See `fonts/OFL-PatrickHand.txt`.
-- [Allerta Stencil](https://fonts.google.com/specimen/Allerta+Stencil) by Matt McInerney, SIL Open Font License. See `fonts/OFL-AllertaStencil.txt`.
+- [Allerta Stencil](https://fonts.google.com/specimen/Allerta+Stencil) by Matt McInerney, SIL Open Font License. See `fonts/OFL-AllertaStencil.txt`. The on-screen type uses this one face.
 
 The tanks, the acre, the commanders, and the drawings are original to this game.

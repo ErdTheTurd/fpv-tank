@@ -140,31 +140,45 @@ function showPhase(phase, summary) {
 
 function overlayMarkup(phase, summary) {
   const wave = ROMAN[summary.wave] || String(summary.wave);
-  let title = "Hatch shut";
-  let line = "The acre is still there.";
+  const name = esc(card.name || "Unnamed");
+  let result = "HATCH SHUT";
+  let note = "The acre is still there.";
   if (phase === "won") {
-    title = "Acre clear";
-    line = "Three waves of Rooks are down.";
+    result = "ACRE CLEAR";
+    note = "Three waves of Rooks are down.";
   } else if (phase === "lost") {
-    title = "Brewed up";
-    line = "The hull failed on wave " + wave + ".";
+    result = "BREWED UP";
+    note = "Hull failed on wave " + wave + ".";
   }
-  const resume = phase === "paused" ? `<button class="go" type="button" data-act="resume">Resume</button>` : "";
+  const resume = phase === "paused" ? `<button class="go" type="button" data-act="resume">Open hatch</button>` : "";
   const sens = phase === "paused"
     ? `<p>Sight <input id="pause-sens" type="range" min="60" max="400" value="${sensToSlider(card.sensitivity)}"> <span class="sens-read">${sensLabel(card.sensitivity)}</span></p>`
     : "";
-  return `<div class="card">
-    <p class="kicker">Red Acre</p>
-    <h2>${title}</h2>
-    <p>${line}</p>
-    <p>Tally ${summary.score}. Rooks ${summary.kills}. ${summary.hits} hits from ${summary.shots} shots.</p>
+  return `<article class="report">
+    <p class="kicker">After action</p>
+    <h2>${result}</h2>
+    <p>${note}</p>
+    <dl>
+      <div><dt>Unit</dt><dd>Cudgel</dd></div>
+      <div><dt>Name</dt><dd>${name}</dd></div>
+      <div><dt>Wave</dt><dd>${wave}</dd></div>
+      <div><dt>Tally</dt><dd>${summary.score}</dd></div>
+      <div><dt>Rooks</dt><dd>${summary.kills}</dd></div>
+      <div><dt>Hits</dt><dd>${summary.hits} / ${summary.shots}</dd></div>
+    </dl>
     ${sens}
     <div class="actions">
       ${resume}
-      <button class="alt" type="button" data-act="again">Again</button>
-      <button class="alt" type="button" data-act="menu">Rewrite the card</button>
+      <button class="alt" type="button" data-act="again">File again</button>
+      <button class="go" type="button" data-act="menu">New card</button>
     </div>
-  </div>`;
+  </article>`;
+}
+
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
+  }[ch]));
 }
 
 function buildFields() {
@@ -262,7 +276,7 @@ function drawMap(state) {
   ctx.strokeStyle = palette.ink;
   ctx.lineWidth = 3;
   ctx.strokeRect(6, 6, w - 12, h - 12);
-  ctx.font = "18px Patrick Hand, cursive";
+  ctx.font = "16px Allerta Stencil, sans-serif";
   ctx.fillStyle = palette.ink;
   ctx.fillText("acre", 12, 26);
   const scale = 1.45;
@@ -385,15 +399,16 @@ function makeGrain() {
 }
 
 function sensToSlider(value) {
-  return Math.round(((value - 0.0006) / 0.0034) * 340 + 60);
+  const t = (value / 0.0024 - 0.45) / 1.7;
+  return Math.round(60 + Math.max(0, Math.min(1, t)) * 340);
 }
 
 function sliderToSens(value) {
-  return 0.0006 + ((value - 60) / 340) * 0.0034;
+  return 0.0024 * (0.45 + ((value - 60) / 340) * 1.7);
 }
 
 function sensLabel(value) {
-  return (value / 0.00155).toFixed(2) + "×";
+  return (value / 0.0024).toFixed(2) + "x";
 }
 
 function loadCard() {
@@ -413,7 +428,7 @@ function sanitize(raw) {
     if (field.options.some(([id]) => id === raw[field.key])) next[field.key] = raw[field.key];
   }
   const sens = Number(raw.sensitivity);
-  if (sens >= 0.0006 && sens <= 0.004) next.sensitivity = sens;
+  if (sens >= 0.0008 && sens <= 0.006) next.sensitivity = sens;
   next.sound = raw.sound !== false;
   return next;
 }

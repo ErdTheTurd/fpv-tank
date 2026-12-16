@@ -24,11 +24,32 @@ export function initSketch(palette) {
   RUST = new THREE.Color(palette.rust);
   TRACK = palette.charcoal;
   STEEL = palette.metal;
-  EDGE = new THREE.LineBasicMaterial({
-    color: INK,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+  EDGE = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: TIME,
+      uInk: { value: INK },
+      uFog: { value: FOG },
+      uFogNear: { value: FOG_NEAR },
+      uFogFar: { value: FOG_FAR },
+    },
+    vertexShader: `
+      uniform float uTime;
+      void main() {
+        float frame = floor(uTime * 8.0);
+        float j = fract(sin(position.x * 17.0 + position.y * 9.0 + frame * 3.0) * 43758.5453) - 0.5;
+        float k = fract(sin(position.z * 13.0 + frame * 5.0) * 12543.2) - 0.5;
+        vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        clip.xy += vec2(j, k) * clip.w * 0.0045;
+        gl_Position = clip;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uInk;
+      void main() {
+        gl_FragColor = vec4(uInk, 1.0);
+        #include <colorspace_fragment>
+      }
+    `,
   });
 }
 
@@ -76,6 +97,7 @@ uniform float uStyle;
 uniform float uLight;
 uniform float uFlat;
 uniform float uFlash;
+uniform float uTime;
 varying vec3 vN;
 varying vec3 vW;
 varying vec2 vUv;
@@ -95,12 +117,8 @@ float vnoise(vec2 p) {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-float hatch(vec2 p) {
-  float d = abs(fract(p.x + p.y) - 0.5);
-  float e = abs(fract(p.x * 0.85 - p.y * 1.15) - 0.5);
-  float a = smoothstep(0.085, 0.02, d);
-  float b = smoothstep(0.07, 0.02, e);
-  return clamp(a * 0.9 + b * 0.55, 0.0, 1.0);
+float stroke(vec2 p, float width) {
+  return smoothstep(width, 0.0, abs(fract(p.x) - 0.5));
 }
 
 void main() {
@@ -110,48 +128,60 @@ void main() {
     if (dot(flatN, N) < 0.0) flatN = -flatN;
     N = flatN;
   }
-  vec3 L = normalize(vec3(0.32, 0.86, 0.22));
-  float wrap = clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
-  wrap = mix(wrap, wrap * 0.55 + 0.08, clamp(1.0 - uLight, 0.0, 1.0));
-  float band = mix(wrap, floor(wrap * 3.0 + 0.15) / 2.0, 0.72);
+  vec3 L = normalize(vec3(0.28, 0.9, 0.18));
+  float lit = clamp(dot(N, L), 0.0, 1.0);
+  lit = mix(lit, lit * 0.35, clamp(1.0 - uLight, 0.0, 1.0));
+  float shadow = smoothstep(0.72, 0.08, lit);
+
+  float frame = floor(uTime * 8.0);
+  vec2 boil = vec2(
+    hash(vec2(frame, 2.3)) - 0.5,
+    hash(vec2(frame, 8.1)) - 0.5
+  ) * 0.08;
 
   vec3 base = uColor;
+  float pigment = hash(floor(vW.xz * 0.55 + vW.y * 0.2));
+  base = mix(base, uColorB, step(0.62, pigment) * max(uCamo, 0.35));
+  float nick = step(0.9, hash(floor(vW.xz * 1.7 + 4.0)));
+  base = mix(base, mix(base, uInk, 0.45), nick * 0.65);
+
   if (uStyle > 1.5) {
-    float slope = smoothstep(0.14, 0.46, 1.0 - clamp(N.y, 0.0, 1.0));
-    float field = vnoise(vW.xz * 0.04);
+    float slope = smoothstep(0.12, 0.5, 1.0 - clamp(N.y, 0.0, 1.0));
+    float field = vnoise(vW.xz * 0.045);
     base = mix(uColor, uColorB, slope);
-    base = mix(base, uRust, smoothstep(0.64, 0.82, field) * (1.0 - slope) * 0.85);
-    float edge = smoothstep(68.0, 84.0, length(vW.xz));
-    base = mix(base, uInk, edge * 0.28);
-  } else if (uCamo > 0.5) {
-    float blot = hash(floor(vW.xz * 0.42 + vW.y * 0.15));
-    float nick = hash(floor(vW.xz * 1.15 + 3.7));
-    base = mix(base, uColorB, step(0.68, blot));
-    base = mix(base, uColorB * 0.82, step(0.9, nick) * 0.7);
+    base = mix(base, uRust, step(0.72, field) * (1.0 - slope));
+    float rim = smoothstep(66.0, 86.0, length(vW.xz));
+    base = mix(base, uInk, rim * 0.35);
   }
 
-  vec3 col = base * (0.42 + band * 0.64);
-  float grain = hash(floor(vW.xz * 36.0) + floor(vW.y * 12.0));
-  col *= 0.92 + grain * 0.1;
+  vec2 p = vW.xz * 2.4 + vW.xy * 0.55 + boil;
+  float h1 = stroke(vec2(p.x + p.y, 0.0), 0.045);
+  float h2 = stroke(vec2(p.x * 0.85 - p.y * 1.15, 0.0), 0.04);
+  float h3 = stroke(vec2(p.y * 1.35, 0.0), 0.035);
+  float pencil = h1 * (0.22 + shadow * 0.9)
+    + h2 * step(0.28, shadow)
+    + h3 * step(0.55, shadow);
+  pencil = clamp(pencil, 0.0, 1.0);
 
-  float shade = smoothstep(0.84, 0.28, wrap);
-  float lines = hatch(vW.xz * 1.35 + vW.xy * 0.35);
-  col = mix(col, uInk, lines * shade * 0.5);
+  float grain = hash(floor(vW.xz * 28.0) + floor(vW.y * 9.0));
+  vec3 col = mix(base, base * (0.86 + grain * 0.18), 0.65);
+  col = mix(col, uInk, pencil * 0.92);
 
   if (uStyle > 1.5) {
-    float contour = abs(fract(vW.y * 0.9) - 0.5);
-    float mark = smoothstep(0.045, 0.0, contour);
-    float flow = abs(fract(vW.x * 0.17 + vW.z * 0.11) - 0.5);
-    float furrow = smoothstep(0.02, 0.0, flow);
-    col = mix(col, uInk, mark * 0.7 + furrow * 0.28);
+    float contour = smoothstep(0.04, 0.0, abs(fract(vW.y * 0.85) - 0.5));
+    float furrow = smoothstep(0.018, 0.0, abs(fract(vW.x * 0.15 + vW.z * 0.09) - 0.5));
+    col = mix(col, uInk, contour * 0.8 + furrow * 0.35);
   }
 
   if (uStyle > 0.5 && uStyle < 1.5) {
-    float tread = smoothstep(0.16, 0.03, abs(fract(vUv.y * 9.0) - 0.5));
-    col = mix(col, uInk, tread * 0.75);
+    float tread = smoothstep(0.12, 0.02, abs(fract(vUv.y * 8.0) - 0.5));
+    col = mix(col, uInk, tread * 0.8);
   }
 
-  col = mix(col, uRust, clamp(uFlash, 0.0, 1.0) * 0.32);
+  float scratch = smoothstep(0.012, 0.0, abs(fract(vW.x * 0.7 + vW.z * 0.2 + vW.y) - 0.08));
+  col = mix(col, uInk, scratch * 0.35 * step(0.84, hash(floor(vW.xz * 0.8))));
+
+  col = mix(col, uRust, clamp(uFlash, 0.0, 1.0) * 0.45);
 
   float dist = distance(vW, cameraPosition);
   float fogF = smoothstep(uFogNear, uFogFar, dist);
@@ -166,17 +196,24 @@ const OUT_VERT = `
 uniform float uTime;
 uniform float uWeight;
 varying vec3 vW;
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
 void main() {
-  float boil = 0.78 + 0.22 * sin(uTime * 1.25 + position.x * 19.0 + position.y * 13.0 + position.z * 17.0);
+  float frame = floor(uTime * 8.0);
+  float n = hash(vec2(position.x * 4.7 + frame * 1.7, position.y * 3.1 + position.z));
+  float wob = 0.42 + n * 1.25;
   vec4 worldPos = modelMatrix * vec4(position, 1.0);
   vW = worldPos.xyz;
   vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   vec3 viewN = mat3(modelViewMatrix) * normal;
   vec2 off = viewN.xy;
   float len = length(off);
-  off = len < 0.04 ? vec2(0.0) : off / len;
-  float px = clamp(uWeight * 0.5, 0.0065, 0.016);
-  clip.xy += off * clip.w * px * boil;
+  off = len < 0.05 ? vec2(0.0) : off / len;
+  off += (vec2(hash(vec2(frame, position.x)), n) - 0.5) * 0.2;
+  off = normalize(off + vec2(0.0001));
+  float px = clamp(uWeight * 0.48, 0.006, 0.014) * wob;
+  clip.xy += off * clip.w * px;
   gl_Position = clip;
 }
 `;
@@ -290,29 +327,80 @@ export function blotchTexture() {
   canvas.height = 128;
   const g = canvas.getContext("2d");
   g.clearRect(0, 0, 128, 128);
-  g.fillStyle = "#2a2420";
-  g.strokeStyle = "#2a2420";
-  g.lineWidth = 3;
+  g.strokeStyle = "#241e1a";
   g.lineCap = "round";
-  g.globalAlpha = 0.85;
-  g.beginPath();
-  g.ellipse(62, 68, 26, 18, 0.4, 0, Math.PI * 2);
-  g.fill();
-  g.globalAlpha = 0.55;
-  g.beginPath();
-  g.ellipse(82, 54, 14, 11, -0.5, 0, Math.PI * 2);
-  g.fill();
-  g.globalAlpha = 0.9;
-  const marks = [[40, 70, 78, 60], [70, 48, 96, 66], [36, 84, 58, 96], [88, 78, 110, 70], [52, 58, 48, 40]];
-  for (const [x, y, x2, y2] of marks) {
+  const marks = [
+    [28, 70, 62, 58, 3], [58, 48, 96, 66, 2], [34, 86, 70, 98, 4],
+    [72, 78, 110, 70, 2], [46, 60, 40, 38, 2], [80, 40, 100, 52, 3],
+    [22, 50, 48, 44, 2], [60, 90, 88, 104, 3], [90, 88, 112, 96, 2],
+  ];
+  for (const [x, y, x2, y2, w] of marks) {
+    g.lineWidth = w;
     g.beginPath();
     g.moveTo(x, y);
-    g.lineTo(x2, y2);
+    g.quadraticCurveTo((x + x2) / 2 + 4, (y + y2) / 2 - 6, x2, y2);
     g.stroke();
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+export function skyMaterial(palette) {
+  const paper = new THREE.Color(palette.paper);
+  const olive = new THREE.Color(palette.olive);
+  const rust = new THREE.Color(palette.rust);
+  const ink = new THREE.Color(palette.ink);
+  return new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      uPaper: { value: paper },
+      uOlive: { value: olive },
+      uRust: { value: rust },
+      uInk: { value: ink },
+      uTime: TIME,
+    },
+    vertexShader: `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uPaper;
+      uniform vec3 uOlive;
+      uniform vec3 uRust;
+      uniform vec3 uInk;
+      uniform float uTime;
+      varying vec3 vDir;
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+      float blob(vec3 d, vec3 c, float s) {
+        return smoothstep(s, s * 0.25, length(d - c));
+      }
+      void main() {
+        vec3 d = normalize(vDir);
+        float up = clamp(d.y, 0.0, 1.0);
+        vec3 col = mix(uRust, uPaper, smoothstep(0.0, 0.22, up));
+        col = mix(col, uOlive, blob(d, vec3(-0.35, 0.45, -0.4), 0.55) * 0.35);
+        col = mix(col, uPaper, blob(d, vec3(0.2, 0.7, -0.2), 0.4) * 0.4);
+        float frame = floor(uTime * 6.0);
+        vec2 h = vec2(atan(d.z, d.x), d.y * 6.0);
+        h += (hash(vec2(frame, 1.0)) - 0.5) * 0.05;
+        float pencil = smoothstep(0.045, 0.0, abs(fract(h.x * 2.2 + h.y) - 0.5));
+        float pencil2 = smoothstep(0.04, 0.0, abs(fract(h.y * 1.4 - h.x) - 0.5));
+        float shade = smoothstep(0.55, 0.05, up);
+        col = mix(col, uInk, pencil * shade * 0.45 + pencil2 * shade * 0.25);
+        float speck = step(0.97, hash(floor(h * 18.0)));
+        col = mix(col, uInk, speck * 0.3);
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
 }
 
 export function chalkTexture(label) {
@@ -322,7 +410,7 @@ export function chalkTexture(label) {
   const g = canvas.getContext("2d");
   g.clearRect(0, 0, 256, 256);
   g.fillStyle = "#f3e6c8";
-  g.font = "168px Patrick Hand, cursive";
+  g.font = "150px Allerta Stencil, sans-serif";
   g.textAlign = "center";
   g.translate(128, 168);
   g.rotate(-0.06);
@@ -354,7 +442,7 @@ export function serialTexture(name) {
   g.fillStyle = "#2a2420";
   g.font = "64px Allerta Stencil, sans-serif";
   g.fillText("CUDGEL", 230, 110);
-  g.font = "48px Patrick Hand, cursive";
+  g.font = "42px Allerta Stencil, sans-serif";
   g.fillText((name || "MARLOW").toUpperCase().slice(0, 12), 230, 180);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

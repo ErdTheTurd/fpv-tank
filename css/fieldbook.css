@@ -1,42 +1,38 @@
-/* One palette. The rest of the game reads these variables. */
+/* Five pigments: paper, olive, rust, ink, red.
+   Every other value below is a mix of those five, written out as hex
+   so WebGL can read it. Do not add a new hue. */
 :root {
-  --paper: #f3e6c8;
-  --paper-deep: #e4d2ae;
-  --desk: #d3c09a;
-  --ink: #2a2420;
-  --ink-soft: #4a4036;
-  --pencil: #746454;
-  --olive: #5c6b3a;
-  --olive-deep: #3d4a27;
-  --khaki: #b7a56e;
-  --rust: #8c4a32;
-  --accent: #a33b32;
-  --charcoal: #2c2824;
-  --metal: #5c564c;
-  --soil: #8a7048;
-  --grass: #667244;
-  --sky: #e7d6b2;
-  --fog: #dcc8a4;
-  --skin-paper: #f0d2b0;
-  --skin-warm: #e0b48a;
-  --skin-bronze: #c48858;
-  --skin-deep: #8d5a3c;
-  --skin-umber: #5c3a2a;
-  --hair-ink: #241f1c;
-  --hair-brown: #5c4030;
-  --hair-rust: #8c4a32;
-  --hair-straw: #c4a15a;
-  --hair-ash: #8a8478;
-  --tape: #cbb98a;
-  --beret: #7a3e36;
-}
+  --paper: #f2e2c4;
+  --olive: #5a6a38;
+  --rust: #8d4a30;
+  --ink: #241e1a;
+  --red: #a33b32;
 
-@font-face {
-  font-family: "Patrick Hand";
-  src: url("../fonts/PatrickHand-Regular.ttf") format("truetype");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
+  --paper-deep: #d2b195;
+  --desk: #3b3e27;
+  --ink-soft: #412a20;
+  --pencil: #4c2f22;
+  --olive-deep: #3e4228;
+  --khaki: #b2b08a;
+  --accent: #a33b32;
+  --charcoal: #241e1a;
+  --metal: #3f4429;
+  --soil: #715b34;
+  --grass: #5a6a38;
+  --sky: #d1c8a5;
+  --fog: #c3ad8d;
+  --skin-paper: #f2e2c4;
+  --skin-warm: #d6b89a;
+  --skin-bronze: #b88a6e;
+  --skin-deep: #5e3626;
+  --skin-umber: #412a20;
+  --hair-ink: #241e1a;
+  --hair-brown: #563325;
+  --hair-rust: #8d4a30;
+  --hair-straw: #c29a7d;
+  --hair-ash: #6e6458;
+  --tape: #bbb791;
+  --beret: #7b322a;
 }
 
 @font-face {
@@ -59,7 +55,8 @@ html, body {
 }
 
 body {
-  font-family: "Patrick Hand", cursive;
+  font-family: "Allerta Stencil", sans-serif;
+  letter-spacing: 0.04em;
   font-size: 22px;
   line-height: 1.2;
   overflow: hidden;
@@ -119,29 +116,27 @@ body.zoomed #glass { display: block; }
 
 #map {
   position: absolute;
-  top: 18px;
-  left: 18px;
-  width: 132px;
-  height: 132px;
+  top: 28px;
+  left: 22px;
+  width: 128px;
+  height: 128px;
   background: var(--paper);
-  border: 2px solid var(--ink);
-  box-shadow: 3px 3px 0 rgba(42, 36, 32, 0.35);
+  border: 3px solid var(--ink);
+  transform: rotate(2.4deg);
 }
 
 #wave-line {
   position: absolute;
-  top: 22px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: 34px;
+  right: 28px;
+  left: auto;
+  transform: rotate(-1.5deg);
   font-family: "Allerta Stencil", sans-serif;
   letter-spacing: 0.14em;
-  font-size: 20px;
+  font-size: 18px;
   color: var(--paper);
-  -webkit-text-stroke: 0;
-  text-shadow:
-    1px 1px 0 var(--ink),
-    -1px 0 0 var(--ink),
-    0 -1px 0 var(--ink);
+  background: var(--ink);
+  padding: 6px 10px 4px;
 }
 
 #banner {
@@ -222,24 +217,22 @@ body.zoomed #reticle .glass-marks { display: block; }
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 0;
-  height: 0;
-  border-left: 7px solid transparent;
-  border-right: 7px solid transparent;
-  border-bottom: 16px solid var(--accent);
-  margin-left: -7px;
-  margin-top: -8px;
+  width: 22px;
+  height: 3px;
+  margin-left: -11px;
+  margin-top: -1px;
+  background: var(--red);
 }
 
 .portrait-card {
   position: absolute;
-  left: 22px;
-  bottom: 18px;
-  width: 112px;
+  left: 14px;
+  bottom: 26px;
+  width: 108px;
   background: var(--paper);
-  border: 2px solid var(--ink);
-  padding: 4px 4px 6px;
-  box-shadow: 3px 3px 0 rgba(42, 36, 32, 0.35);
+  border: 3px solid var(--ink);
+  padding: 5px 5px 4px;
+  transform: rotate(-3deg);
 }
 
 .portrait-card svg { width: 100%; height: auto; display: block; }
@@ -253,13 +246,15 @@ body.zoomed #reticle .glass-marks { display: block; }
 
 .hull-panel, .rack-panel {
   position: absolute;
-  bottom: 28px;
+  bottom: 34px;
   color: var(--paper);
-  text-shadow: 1px 1px 0 var(--ink), -1px 0 0 var(--ink);
+  background: var(--ink);
+  border: 2px solid var(--paper);
+  padding: 6px 10px 8px;
 }
 
-.hull-panel { left: 150px; width: 260px; }
-.rack-panel { right: 28px; text-align: right; min-width: 140px; }
+.hull-panel { left: 142px; width: 248px; transform: rotate(1.4deg); }
+.rack-panel { right: 18px; bottom: 58px; text-align: left; min-width: 120px; transform: rotate(-2deg); }
 
 .k {
   font-family: "Allerta Stencil", sans-serif;
@@ -311,19 +306,20 @@ body.zoomed #reticle .glass-marks { display: block; }
 }
 
 #screen.dim {
-  background: rgba(42, 36, 32, 0.38);
-  display: grid;
-  place-items: center;
-  padding: 24px;
+  background: transparent;
+  display: block;
+  padding: 7vh 0 0 9vw;
 }
 
 .sheet {
-  width: min(1080px, 100%);
-  margin: 0 auto;
+  width: min(1040px, 94%);
+  margin: 10px 0 24px 3vw;
   background: var(--paper);
   border: 2px solid var(--ink);
-  box-shadow: 8px 9px 0 rgba(42, 36, 32, 0.18);
-  padding: 16px 22px 14px;
+  box-shadow: 14px 16px 0 rgba(36, 30, 26, 0.35);
+  padding: 18px 26px 16px 22px;
+  transform: rotate(-0.6deg);
+  position: relative;
   display: grid;
   grid-template-columns: 300px 1fr;
   gap: 14px 24px;
@@ -490,25 +486,83 @@ button.go:hover, button.alt:hover {
   box-shadow: 5px 5px 0 var(--ink);
 }
 
-.card {
-  width: min(560px, 100%);
+.dogear {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 0;
+  height: 0;
+  border-top: 54px solid var(--desk);
+  border-left: 54px solid var(--rust);
+}
+
+.stain {
+  position: absolute;
+  right: 90px;
+  bottom: 28px;
+  width: 78px;
+  height: 26px;
+  background: var(--rust);
+  opacity: 0.16;
+  border-radius: 46% 54% 42% 58%;
+  transform: rotate(-11deg);
+  pointer-events: none;
+}
+
+.report {
+  width: min(460px, 88vw);
   background: var(--paper);
+  color: var(--ink);
   border: 2px solid var(--ink);
-  box-shadow: 8px 8px 0 rgba(42, 36, 32, 0.25);
-  padding: 22px 24px 18px;
+  padding: 18px 26px 16px 22px;
+  transform: rotate(-1.7deg);
+  box-shadow: 12px 16px 0 rgba(36, 30, 26, 0.4);
 }
 
-.card h2 {
-  font-family: "Allerta Stencil", sans-serif;
+.report h2 {
   font-weight: 400;
-  letter-spacing: 0.12em;
-  font-size: 42px;
-  margin: 0 0 6px;
+  letter-spacing: 0.06em;
+  font-size: 36px;
+  margin: 2px 0 6px 6px;
 }
 
-.card p { margin: 0 0 8px; font-size: 24px; }
+.report p { margin: 0 0 6px; }
 
-.card .actions { margin-top: 14px; }
+.report dl { margin: 8px 0 16px; }
+
+.report dl div {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  border-bottom: 1px solid #8d6a52;
+  padding: 2px 0 3px;
+}
+
+.report dl div:nth-child(2) { margin-left: 14px; }
+.report dl div:nth-child(5) { margin-left: 8px; }
+
+.report dt {
+  letter-spacing: 0.14em;
+  font-size: 12px;
+  padding-top: 6px;
+}
+
+.report dd { margin: 0; font-size: 22px; }
+
+.report .actions {
+  display: flex;
+  gap: 28px;
+  align-items: flex-end;
+}
+
+.report button.go { transform: rotate(1.1deg); }
+.report button.alt {
+  transform: rotate(-1.6deg);
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  border-bottom: 2px solid var(--ink);
+  padding-left: 0;
+}
 
 #grain {
   position: fixed;

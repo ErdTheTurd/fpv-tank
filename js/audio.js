@@ -74,22 +74,24 @@ export function createAudio() {
         osc.start();
         engine = { osc, filter, gain };
       }
-      const level = enabled ? Math.max(0, Math.min(1, amount)) * 0.045 : 0;
+      const level = enabled ? Math.max(0, Math.min(1, amount)) * 0.07 : 0;
       const c = ctx;
       engine.gain.gain.setTargetAtTime(level, c.currentTime, 0.08);
       engine.osc.frequency.setTargetAtTime(34 + amount * 26, c.currentTime, 0.08);
     },
     shot() {
-      tone(90, 0.18, 0.22, "sine");
-      burst(0.22, 240, 0.35, "lowpass");
+      tone(70, 0.22, 0.34, "sine");
+      tone(42, 0.28, 0.22, "triangle");
+      burst(0.28, 180, 0.5, "lowpass");
     },
     boom() {
-      tone(60, 0.32, 0.2, "triangle");
-      burst(0.35, 180, 0.28, "lowpass");
+      tone(48, 0.36, 0.28, "triangle");
+      burst(0.4, 140, 0.4, "lowpass");
     },
     clank() {
-      burst(0.16, 900, 0.18, "highpass");
-      tone(140, 0.12, 0.08, "square");
+      burst(0.12, 1400, 0.22, "highpass");
+      tone(180, 0.09, 0.12, "square");
+      tone(90, 0.14, 0.1, "triangle");
     },
     dry() {
       tone(220, 0.04, 0.04, "square");

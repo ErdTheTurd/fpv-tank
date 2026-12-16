@@ -1,5 +1,5 @@
 import * as THREE from "../vendor/three.module.js";
-import { addOutlined, sunTexture, terrainMaterial } from "./sketch.js";
+import { addOutlined, skyMaterial, sunTexture, terrainMaterial } from "./sketch.js";
 import { SCENERY, heightAt } from "./terrain.js";
 
 const boxes = new Map();
@@ -44,6 +44,10 @@ export function buildWorld(scene, palette) {
   const groundMat = terrainMaterial(palette.grass, palette.soil);
   groundMat.polygonOffset = false;
   scene.add(new THREE.Mesh(ground, groundMat));
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(168, 28, 18), skyMaterial(palette));
+  sky.frustumCulled = false;
+  sky.renderOrder = -1;
+  scene.add(sky);
 
   const trunk = terrainMaterial(palette.soil, palette.soil);
   trunk.uniforms.uStyle.value = 0;
@@ -124,7 +128,28 @@ export function buildWorld(scene, palette) {
     fog: false,
   }));
   sun.position.set(-18, 23, -46);
-  sun.scale.set(11, 11, 1);
+  sun.scale.set(9, 9, 1);
   scene.add(sun);
 
+  const post = box(0.12, 1.6, 0.12);
+  const board = box(1.15, 0.55, 0.08);
+  const sign = new THREE.Group();
+  sign.position.set(8.5, heightAt(8.5, 4.2), 4.2);
+  sign.rotation.y = -0.4;
+  const postMesh = addOutlined(sign, post, trunk, { weight: 0.02, edges: false });
+  postMesh.position.y = 0.8;
+  postMesh.rotation.z = 0.08;
+  const boardMesh = addOutlined(sign, board, ruin, { weight: 0.02 });
+  boardMesh.position.set(0.05, 1.45, 0);
+  boardMesh.rotation.z = -0.06;
+  props.add(sign);
+
+  for (let i = 0; i < 5; i++) {
+    const x = -12 + i * 1.15;
+    const z = 7.5 + (i % 2) * 0.35;
+    const picket = addOutlined(props, box(0.1, 0.7 + (i % 3) * 0.18, 0.08), trunk, { weight: 0.015, edges: false });
+    picket.position.set(x, heightAt(x, z) + 0.4, z);
+    picket.rotation.z = (i - 2) * 0.05;
+    picket.rotation.y = 0.2;
+  }
 }

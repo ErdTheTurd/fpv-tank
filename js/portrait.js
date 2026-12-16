@@ -10,7 +10,7 @@ export const DEFAULT_CARD = {
   uniform: "olive",
   insignia: "chevron",
   camo: "field",
-  sensitivity: 0.00155,
+  sensitivity: 0.0024,
   sound: true,
 };
 
@@ -305,7 +305,9 @@ export function portraitMarkup(card, palette, opts = {}) {
     ${ear(face.earL[0], face.earL[1], -1, ink)}
     ${ear(face.earR[0], face.earR[1], 1, ink)}
     <defs><clipPath id="${uid}-face"><path d="${face.d}"/></clipPath></defs>
-    <path d="${face.d}" fill="${skin}" stroke="${ink}" stroke-width="2.35" stroke-linejoin="round"/>
+    <path d="${face.d}" fill="${skin}" stroke="${ink}" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="${face.d}" fill="none" stroke="${pencil}" stroke-width="1.3" transform="translate(2.1 1.6)" opacity="0.8"/>
+    <path d="${face.d}" fill="none" stroke="${ink}" stroke-width="1.7" stroke-dasharray="14 4 22 3 9 6" opacity="0.75"/>
     ${hatch(face, ink, rand).replace('url(#clip)', `url(#${uid}-face)`)}
     ${eye(face.eyeL[0], face.eyeL[1], ink)}
     ${eye(face.eyeR[0], face.eyeR[1], ink)}
