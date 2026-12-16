@@ -11,32 +11,51 @@
   <canvas id="view" class="back"></canvas>
   <div id="hatch-layer" hidden>
     <svg viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
-      <path fill="var(--charcoal)" fill-rule="evenodd" d="M0 0 H1600 V900 H0 Z M96 86 C180 64 520 92 820 70 C1140 48 1420 78 1508 104 C1532 160 1524 420 1516 640 C1506 760 1460 812 1280 828 C980 850 520 836 240 824 C120 814 78 760 70 620 C58 420 74 180 96 86 Z"/>
-      <path fill="none" stroke="var(--pencil)" stroke-width="5" d="M110 100 C240 78 560 104 840 84 C1160 62 1400 96 1488 124 C1508 200 1500 460 1490 660 C1478 760 1400 800 1240 812 C900 830 480 816 250 804 C140 792 96 740 90 600 C80 400 92 180 110 100 Z"/>
-      <g fill="none" stroke="var(--pencil)" stroke-width="3" opacity="0.7">
-        <path d="M24 40 H120 M18 80 H70 M1480 36 H1570 M1520 70 H1580"/>
-        <path d="M30 820 H140 M40 860 H90 M1460 840 H1572 M1500 870 H1584"/>
-        <path d="M36 200 V280 M28 480 V560 M1568 220 V310 M1576 500 V590"/>
+      <defs>
+        <clipPath id="bezel" clipPathUnits="userSpaceOnUse">
+          <path clip-rule="evenodd" fill-rule="evenodd" d="M0 0 H1600 V900 H0 Z M78 46 H1508 L1524 118 V688 L1488 792 H128 L86 700 V112 Z"/>
+        </clipPath>
+      </defs>
+      <g clip-path="url(#bezel)">
+        <rect width="1600" height="900" fill="#f2e2c4"/>
+        <ellipse cx="160" cy="380" rx="70" ry="26" fill="#8d4a30" opacity="0.18" transform="rotate(-8 160 380)"/>
+        <ellipse cx="1460" cy="520" rx="64" ry="18" fill="#5a6a38" opacity="0.16"/>
+        <g fill="none" stroke="#241e1a" stroke-linecap="round">
+          <path stroke-width="1.5" d="M100 18 L240 30 M280 14 L460 26 M500 20 L680 12 M740 22 L920 16 M980 18 L1160 28 M1220 14 L1420 24"/>
+          <path stroke-width="1.3" d="M120 34 L300 44 M360 30 L540 42 M600 36 L800 32 M860 40 L1080 34"/>
+          <path stroke-width="1.6" d="M18 120 L34 280 M24 320 L40 500 M16 540 L32 700"/>
+          <path stroke-width="1.2" d="M40 140 L58 260 M36 340 L54 480 M30 560 L48 680"/>
+          <path stroke-width="1.6" d="M1568 130 L1548 280 M1574 330 L1552 500 M1560 540 L1540 700"/>
+          <path stroke-width="1.2" d="M1544 160 L1524 300 M1550 360 L1530 500"/>
+          <path stroke-width="1.5" d="M140 820 L320 808 M380 828 L560 812 M640 822 L860 806 M920 818 L1120 804 M1180 822 L1400 810"/>
+          <path stroke-width="1.2" d="M160 848 L340 836 M420 856 L640 840 M700 850 L960 834"/>
+          <path stroke-width="2.2" d="M40 150 C100 158 74 204 150 220"/>
+          <path stroke-width="1.6" d="M52 248 L130 262"/>
+          <path stroke-width="2" d="M1490 150 C1536 188 1504 236 1564 252"/>
+          <path stroke-width="1.5" d="M36 620 C90 660 70 720 28 784"/>
+          <path stroke-width="2" d="M1484 690 L1556 754"/>
+        </g>
       </g>
-      <g fill="none" stroke="var(--rust)" stroke-width="4" opacity="0.85">
-        <path d="M40 160 C180 190 90 240 40 310"/>
-        <path d="M70 700 C40 760 120 820 30 860"/>
-        <path d="M1500 180 C1540 260 1480 340 1560 420"/>
-        <path d="M1460 640 C1520 700 1470 780 1550 830"/>
-        <path d="M220 40 H520 M980 24 H1300 M300 870 H640"/>
+      <path fill="none" stroke="#241e1a" stroke-width="5" d="M78 46 H1508 L1524 118 V688 L1488 792 H128 L86 700 V112 Z"/>
+      <path fill="none" stroke="#8d4a30" stroke-width="8" opacity="0.35" d="M96 70 H1476 M118 148 V640"/>
+      <g fill="none" stroke="var(--pencil)" stroke-width="3">
+        <path d="M30 70 L210 96 M40 200 L90 240 M1480 60 L1560 140"/>
+        <path d="M24 640 C80 700 40 760 18 820 M1510 620 L1570 780"/>
+        <path d="M200 820 H420 M980 840 H1240"/>
       </g>
-      <g fill="var(--rust)" stroke="var(--ink)" stroke-width="3">
-        <ellipse cx="148" cy="118" rx="9" ry="11" transform="rotate(-8 148 118)"/>
-        <ellipse cx="1466" cy="132" rx="12" ry="9" transform="rotate(6 1466 132)"/>
-        <ellipse cx="170" cy="762" rx="8" ry="10"/>
-        <ellipse cx="1440" cy="744" rx="11" ry="8" transform="rotate(-4 1440 744)"/>
-        <ellipse cx="78" cy="418" rx="8" ry="10"/>
-        <ellipse cx="1532" cy="436" rx="10" ry="7"/>
+      <g fill="none" stroke="#241e1a" stroke-width="2">
+        <ellipse cx="120" cy="78" rx="8" ry="10" transform="rotate(-6 120 78)"/>
+        <ellipse cx="1488" cy="86" rx="11" ry="8"/>
+        <ellipse cx="110" cy="760" rx="9" ry="7"/>
+        <ellipse cx="1496" cy="748" rx="8" ry="11" transform="rotate(8 1496 748)"/>
+        <ellipse cx="60" cy="360" rx="7" ry="9"/>
+        <ellipse cx="1548" cy="390" rx="9" ry="6"/>
       </g>
-    </svg>
-    <svg id="glass" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
-      <path fill="none" stroke="var(--ink)" stroke-width="8" d="M560 150 C700 90 980 80 1120 160 C1280 250 1320 520 1240 680 C1140 840 760 860 560 760 C380 660 360 280 560 150"/>
-      <path fill="none" stroke="var(--ink)" stroke-width="3" d="M600 190 C760 140 1040 150 1160 230"/>
+      <g fill="none" stroke="var(--paper)" stroke-width="3" transform="translate(1180 800)">
+        <path d="M40 48 A 36 36 0 1 1 112 48"/>
+        <path d="M76 48 L76 22"/>
+        <path d="M48 48 H58 M94 48 H104 M76 28 V36"/>
+      </g>
     </svg>
   </div>
   <div id="hud" hidden>
@@ -53,7 +72,8 @@
         <path d="M0 -42 V-24 M0 24 V42 M-42 0 H-24 M24 0 H42 M-7 -30 H7 M-7 30 H7"/>
       </g>
     </svg>
-    <div id="hint">W S drive. A D hull. Mouse lays the gun. Click fires. Right mouse holds the sight.</div>
+    <div id="hint">W S drive. A D hull. Mouse lays the gun. Click fires. Right mouse holds the sight. F shows the frame rate.</div>
+    <div id="fps" hidden>FPS 0</div>
     <div id="pings"></div>
     <div class="portrait-card">
       <div id="hud-fig"></div>

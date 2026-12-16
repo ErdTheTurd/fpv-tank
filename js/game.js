@@ -15,6 +15,7 @@ import {
   addOutlined,
   blotchTexture,
   chalkTexture,
+  createInkPass,
   createRenderer,
   fogColor,
   initSketch,
@@ -38,6 +39,16 @@ const ROMAN = ["", "I", "II", "III"];
 
 export function createGame(canvas, palette, hooks) {
   let renderer = null;
+  let ink = null;
+  let motion = null;
+  const treeCam = new THREE.Vector3();
+  const treeP = new THREE.Vector3();
+  const treeS = new THREE.Vector3();
+  const treeQ = new THREE.Quaternion();
+  const treeM = new THREE.Matrix4();
+  const treeUp = new THREE.Vector3(0, 1, 0);
+  let showFps = false;
+  let draws = 0;
   let scene = null;
   let camera = null;
   let audio = null;
@@ -90,13 +101,16 @@ export function createGame(canvas, palette, hooks) {
     renderer = createRenderer(canvas);
     scene = new THREE.Scene();
     const fog = fogColor();
-    scene.background = fog;
-    scene.fog = new THREE.Fog(fog, 38, 112);
+    const paper = new THREE.Color(palette.paper);
+    scene.background = paper;
+    scene.fog = new THREE.Fog(paper, 36, 120);
     camera = new THREE.PerspectiveCamera(BASE_FOV, aspect(), 0.05, 280);
     camera.position.set(0, 3.4, 18);
     camera.lookAt(0, 1.4, -4);
+    camera.layers.enable(1);
     scene.add(camera);
-    buildWorld(scene, palette);
+    motion = buildWorld(scene, palette);
+    ink = createInkPass(renderer);
     obstacles = coverList();
     audio = createAudio();
     shellHead = new THREE.SphereGeometry(0.11, 6, 5);
@@ -107,26 +121,28 @@ export function createGame(canvas, palette, hooks) {
     rookShellMat = new THREE.MeshBasicMaterial({ color: palette.ink });
     const puffGeo = new THREE.PlaneGeometry(1, 1);
     const puffMap = blotchTexture();
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < 10; i++) {
       const mat = new THREE.MeshBasicMaterial({
         map: puffMap,
         transparent: true,
         depthWrite: false,
-        color: palette.ink,
+        side: THREE.DoubleSide,
+        color: 0xffffff,
         opacity: 0,
       });
       const mesh = new THREE.Mesh(puffGeo, mat);
       mesh.visible = false;
+      mesh.layers.set(1);
       scene.add(mesh);
       puffPool.push({ mesh, mat, life: 0, max: 1 });
     }
     const decalGeo = new THREE.PlaneGeometry(1, 1);
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 8; i++) {
       const mat = new THREE.MeshBasicMaterial({
         map: puffMap,
         transparent: true,
         depthWrite: false,
-        color: palette.ink,
+        color: 0xffffff,
         opacity: 0,
         polygonOffset: true,
         polygonOffsetFactor: -2,
@@ -135,6 +151,7 @@ export function createGame(canvas, palette, hooks) {
       const mesh = new THREE.Mesh(decalGeo, mat);
       mesh.rotation.x = -Math.PI / 2;
       mesh.visible = false;
+      mesh.layers.set(1);
       scene.add(mesh);
       decals.push({ mesh, mat, life: 0 });
     }
@@ -166,6 +183,7 @@ export function createGame(canvas, palette, hooks) {
 
   function onKeyDown(event) {
     if (typing(event)) return;
+    if (event.code === "KeyF" && !event.repeat) showFps = !showFps;
     keys.add(event.code);
   }
 
@@ -244,7 +262,8 @@ export function createGame(canvas, palette, hooks) {
     cockpitMats = makePaint(palette.charcoal, palette.charcoal, 0);
     cockpit = createCockpit(cockpitMats.steel);
     cockpit.traverse((obj) => { obj.frustumCulled = false; });
-    cockpitMats.steel.uniforms.uLight.value = 0.32;
+    cockpitMats.steel.uniforms.uColor.value.set(palette.paper);
+    cockpitMats.steel.uniforms.uColorB.value.set(palette.paper);
     camera.add(cockpit);
   }
 
@@ -332,7 +351,7 @@ export function createGame(canvas, palette, hooks) {
   }
 
   function spawnRook(spot, number) {
-    const mats = makePaint(palette.oliveDeep, palette.rust, 1);
+    const mats = makePaint(palette.accent, palette.rust, 0.4);
     const parts = createTank({ mats, number, chalk: chalkFor(number) });
     const stripe = makeStripe(palette.khaki, mats.flash);
     addOutlined(parts.turret, new THREE.BoxGeometry(0.1, 0.12, 1.15), stripe, {
@@ -542,7 +561,7 @@ export function createGame(canvas, palette, hooks) {
     body.yawPivot.rotation.y = body.yaw;
     body.turret.rotation.y = wrapTurret(body.turretYaw - body.yaw);
     body.gun.rotation.x = body.gunPitch;
-    for (const wheel of body.wheels) wheel.rotation.x = body.dist * 0.9;
+    if (body.spinWheels) body.spinWheels(body.dist);
   }
 
   function wrapTurret(angle) {
@@ -575,7 +594,7 @@ export function createGame(canvas, palette, hooks) {
   function spawnPuff(point, scale) {
     const puff = puffPool.find((item) => item.life <= 0);
     if (!puff) return;
-    puff.life = 0.5;
+    puff.life = 0.75;
     puff.max = scale;
     puff.mesh.visible = true;
     puff.mesh.position.set(point.x, point.y, point.z);
@@ -599,6 +618,8 @@ export function createGame(canvas, palette, hooks) {
     const group = new THREE.Group();
     group.add(new THREE.Mesh(shellHead, mat));
     group.add(new THREE.Mesh(shellTail, mat));
+    group.layers.set(1);
+    group.traverse((obj) => obj.layers.set(1));
     scene.add(group);
     return group;
   }
@@ -619,7 +640,7 @@ export function createGame(canvas, palette, hooks) {
       dir.z = z;
     }
     pos.addScaledVector(dir, 0.45);
-    spawnPuff({ x: pos.x, y: pos.y, z: pos.z }, owner === "player" ? 2.6 : 1.15);
+    spawnPuff({ x: pos.x, y: pos.y, z: pos.z }, owner === "player" ? 1.7 : 1.15);
     if (owner === "player") {
       spawnPuff({
         x: pos.x - dir.x * 1.4,
@@ -846,7 +867,7 @@ export function createGame(canvas, palette, hooks) {
     for (const puff of puffPool) {
       if (puff.life <= 0) continue;
       puff.life -= dt;
-      const k = Math.max(0, puff.life / 0.5);
+      const k = Math.max(0, puff.life / 0.75);
       const eased = 1 - k * k;
       puff.mesh.position.y += dt * 1.1;
       puff.mesh.scale.setScalar(puff.max * (0.4 + eased * 1.5));
@@ -871,6 +892,27 @@ export function createGame(canvas, palette, hooks) {
     const kickAmt = shake * shake;
     camera.position.set((jx - 0.5) * kickAmt * 0.055, (jy - 0.5) * kickAmt * 0.04, 0);
     audio.engine(Math.min(1, Math.abs(player.speed) / 9));
+    if (motion) {
+      const t = performance.now() / 1000;
+      motion.clouds.position.x = Math.sin(t * 0.04) * 6;
+      if (motion.trees && motion.trees.userData.spots) {
+        camera.getWorldPosition(treeCam);
+        const spots = motion.trees.userData.spots;
+        for (let i = 0; i < spots.length; i++) {
+          const [x, y, z, scale] = spots[i];
+          const yaw = Math.atan2(treeCam.x - x, treeCam.z - z);
+          treeQ.setFromAxisAngle(treeUp, yaw);
+          treeP.set(x, y, z);
+          treeS.set(scale, scale * 1.05, scale);
+          treeM.compose(treeP, treeQ, treeS);
+          motion.trees.setMatrixAt(i, treeM);
+        }
+        motion.trees.instanceMatrix.needsUpdate = true;
+      }
+      for (const puff of motion.smoke.children) {
+        puff.position.y = puff.userData.base + ((t * 0.35) % 2.5);
+      }
+    }
   }
 
   function hudState() {
@@ -901,6 +943,9 @@ export function createGame(canvas, palette, hooks) {
       viewYaw: player ? player.turretYaw : 0,
       blips,
       pings: pings.map((ping) => ({ x: ping.x, z: ping.z, life: ping.life })),
+      fps,
+      draws,
+      showFps,
     };
   }
 
@@ -917,8 +962,9 @@ export function createGame(canvas, palette, hooks) {
     }
     if (phase === "playing" && player) update(dt);
     else if (audio) audio.engine(0);
-    if (phase !== "menu" && renderer && player) {
-      renderer.render(scene, camera);
+    if (phase !== "menu" && renderer && player && ink) {
+      const stats = ink.render(scene, camera);
+      draws = stats.draws;
       hooks.onHud(hudState());
     }
   }
@@ -936,7 +982,7 @@ export function createGame(canvas, palette, hooks) {
   return {
     warmup() {
       ensureWorld();
-      renderer.render(scene, camera);
+      if (ink) ink.render(scene, camera);
     },
     start(card) {
       ensureWorld();
@@ -1002,6 +1048,8 @@ export function createGame(canvas, palette, hooks) {
         aim: player ? player.turretYaw : 0,
         living: livingRooks(),
         fps,
+        draws,
+        showFps,
         calls: renderer ? renderer.info.render.calls : 0,
         tris: renderer ? renderer.info.render.triangles : 0,
       };

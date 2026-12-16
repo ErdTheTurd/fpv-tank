@@ -253,6 +253,9 @@ function updateHud(state) {
   callout.textContent = state.callout;
   callout.classList.toggle("show", Boolean(state.callout));
   document.querySelector("#hint").hidden = !state.hint;
+  const fpsEl = document.querySelector("#fps");
+  fpsEl.hidden = !state.showFps;
+  if (state.showFps) fpsEl.textContent = "FPS " + Math.round(state.fps) + "  DRAWS " + state.draws;
   document.body.classList.toggle("zoomed", state.zoomed);
   document.body.classList.toggle("reloading", state.reload > 0.02);
   document.body.classList.toggle("marked", state.marked);

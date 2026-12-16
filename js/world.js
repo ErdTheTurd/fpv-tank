@@ -1,155 +1,209 @@
 import * as THREE from "../vendor/three.module.js";
-import { addOutlined, skyMaterial, sunTexture, terrainMaterial } from "./sketch.js";
+import {
+  beamTexture,
+  brickTexture,
+  canopyTexture,
+  cloudTexture,
+  fieldTexture,
+  groundMaterial,
+  sackTexture,
+  smokeTexture,
+  washTexture,
+} from "./sketch.js";
 import { SCENERY, heightAt } from "./terrain.js";
 
-const boxes = new Map();
+const DECOR = 1;
 
-function box(w, h, d) {
-  const key = `${w.toFixed(3)}|${h.toFixed(3)}|${d.toFixed(3)}`;
-  let geo = boxes.get(key);
-  if (!geo) {
-    geo = new THREE.BoxGeometry(w, h, d);
-    boxes.set(key, geo);
+function placed(geo, x, y, z, rotY = 0, rotX = 0, rotZ = 0) {
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rotX, rotY, rotZ));
+  m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1));
+  g.applyMatrix4(m);
+  return g;
+}
+
+function mergeColored(chunks) {
+  let count = 0;
+  for (const chunk of chunks) count += chunk.geo.attributes.position.count;
+  const positions = new Float32Array(count * 3);
+  const normals = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+  const uvs = new Float32Array(count * 2);
+  let vertex = 0;
+  for (const chunk of chunks) {
+    const p = chunk.geo.attributes.position;
+    const n = chunk.geo.attributes.normal;
+    const uv = chunk.geo.attributes.uv;
+    for (let i = 0; i < p.count; i++) {
+      positions.set([p.getX(i), p.getY(i), p.getZ(i)], vertex * 3);
+      normals.set([n.getX(i), n.getY(i), n.getZ(i)], vertex * 3);
+      colors.set([chunk.color.r, chunk.color.g, chunk.color.b], vertex * 3);
+      if (uv) uvs.set([uv.getX(i), uv.getY(i)], vertex * 2);
+      vertex += 1;
+    }
   }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
   return geo;
 }
 
-function wobble(geometry, amount, seed) {
-  const position = geometry.attributes.position;
-  let s = seed | 0;
-  const rand = () => {
-    s = (s * 16807 + 11) % 2147483647;
-    return (s & 65535) / 65535;
-  };
-  for (let i = 0; i < position.count; i++) {
-    position.setXYZ(
-      i,
-      position.getX(i) + (rand() - 0.5) * amount,
-      position.getY(i) + (rand() - 0.5) * amount,
-      position.getZ(i) + (rand() - 0.5) * amount,
-    );
-  }
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
 export function buildWorld(scene, palette) {
-  const ground = new THREE.PlaneGeometry(230, 230, 72, 72);
-  ground.rotateX(-Math.PI / 2);
-  const position = ground.attributes.position;
+  const groundGeo = new THREE.PlaneGeometry(230, 230, 48, 48);
+  groundGeo.rotateX(-Math.PI / 2);
+  const position = groundGeo.attributes.position;
   for (let i = 0; i < position.count; i++) {
     position.setY(i, heightAt(position.getX(i), position.getZ(i)));
   }
-  ground.computeVertexNormals();
-  const groundMat = terrainMaterial(palette.grass, palette.soil);
-  groundMat.polygonOffset = false;
-  scene.add(new THREE.Mesh(ground, groundMat));
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(168, 28, 18), skyMaterial(palette));
-  sky.frustumCulled = false;
-  sky.renderOrder = -1;
-  scene.add(sky);
+  groundGeo.computeVertexNormals();
+  scene.add(new THREE.Mesh(groundGeo, groundMaterial(fieldTexture())));
 
-  const trunk = terrainMaterial(palette.soil, palette.soil);
-  trunk.uniforms.uStyle.value = 0;
-  const leaf = terrainMaterial(palette.oliveDeep, palette.olive);
-  leaf.uniforms.uStyle.value = 0;
-  const rockMat = terrainMaterial(palette.metal, palette.pencil);
-  rockMat.uniforms.uFlat.value = 1;
-  rockMat.uniforms.uStyle.value = 0;
-  const ruin = terrainMaterial(palette.khaki, palette.rust);
-  ruin.uniforms.uCamo.value = 1;
-  ruin.uniforms.uStyle.value = 0;
-  const hillMat = terrainMaterial(palette.oliveDeep, palette.oliveDeep);
+  const paper = new THREE.Color(palette.paper);
+  const brickMat = new THREE.MeshBasicMaterial({
+    map: brickTexture(),
+    alphaTest: 0.4,
+    side: THREE.DoubleSide,
+  });
+  const sackMat = new THREE.MeshBasicMaterial({ map: sackTexture() });
+  const beamMat = new THREE.MeshBasicMaterial({ map: beamTexture() });
+  const canopyMat = new THREE.MeshBasicMaterial({
+    map: canopyTexture(),
+    transparent: true,
+    alphaTest: 0.2,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const card = new THREE.PlaneGeometry(4.2, 5.0);
+  const trees = [];
+  const bricks = [];
+  const sacks = [];
+  const beams = [];
 
-  const props = new THREE.Group();
-  scene.add(props);
+  const pushBeam = (geo, x, y, z, rotY = 0, rotZ = 0) => {
+    beams.push(placed(geo, x, y, z, rotY, 0, rotZ));
+  };
 
   for (const item of SCENERY) {
     const y = heightAt(item.x, item.z);
     if (item.kind === "tree") {
-      const s = item.s;
-      const group = new THREE.Group();
-      group.position.set(item.x, y, item.z);
-      group.rotation.y = item.rot || 0;
-      const trunkMesh = addOutlined(group, new THREE.CylinderGeometry(0.09 * s, 0.16 * s, 1.3 * s, 6), trunk, {
-        weight: 0.02,
-        edges: false,
-      });
-      trunkMesh.position.y = 0.65 * s;
-      const crown = wobble(new THREE.IcosahedronGeometry(0.95 * s, 1), 0.18 * s, (item.x * 13 + item.z * 7) | 0);
-      const c1 = addOutlined(group, crown, leaf, { weight: 0.04, edges: false });
-      c1.position.y = 1.7 * s;
-      const crownB = wobble(new THREE.IcosahedronGeometry(0.68 * s, 1), 0.14 * s, (item.z * 19) | 0);
-      const c2 = addOutlined(group, crownB, leaf, { weight: 0.032, edges: false });
-      c2.position.set(0.26 * s, 2.2 * s, -0.12 * s);
-      props.add(group);
+      trees.push([item.x, y + 1.7 * item.s, item.z, item.s]);
     } else if (item.kind === "rock") {
-      const geo = wobble(new THREE.DodecahedronGeometry(1, 0), 0.22, (item.x * 3 + item.z) | 0);
-      const mesh = addOutlined(props, geo, rockMat, { weight: 0.045, edges: false });
-      mesh.scale.setScalar(item.s);
-      mesh.position.set(item.x, y + 0.45 * item.s, item.z);
-      mesh.rotation.set(item.rot || 0, (item.rot || 0) * 1.7, 0.2);
+      const bag = new THREE.BoxGeometry(1.5 * item.s, 0.7 * item.s, 1.1 * item.s);
+      bag.translate(0, 0.35 * item.s, 0);
+      sacks.push(placed(bag, item.x, y, item.z, item.rot || 0));
     } else if (item.kind === "rubble") {
-      for (let i = 0; i < 3; i++) {
-        const geo = wobble(new THREE.DodecahedronGeometry(0.55 * item.s, 0), 0.12, i * 19 + 3);
-        const mesh = addOutlined(props, geo, rockMat, { weight: 0.03 });
-        mesh.position.set(item.x + (i - 1) * 0.55, y + 0.25, item.z + i * 0.15);
-      }
+      const beam = new THREE.CylinderGeometry(0.08, 0.08, 2.2 * item.s, 5);
+      pushBeam(beam, item.x, y + 0.7, item.z, 0.4, 0.9);
+      pushBeam(beam, item.x, y + 0.7, item.z, -0.6, -0.8);
+      pushBeam(beam, item.x, y + 0.85, item.z, 1.2, 0.15);
     } else if (item.kind === "tower") {
-      const stages = [[2.5, 2.1, 2.5, 1.05], [1.8, 2.5, 1.8, 3.2], [1.25, 1.7, 1.25, 5.15]];
-      for (const [w, h, d, cy] of stages) {
-        const mesh = addOutlined(props, box(w, h, d), ruin, { weight: 0.04 });
-        mesh.position.set(item.x, y + cy, item.z);
-        mesh.rotation.y = item.rot || 0;
-      }
-      const beam = addOutlined(props, box(0.22, 2.6, 0.22), trunk, { weight: 0.02, edges: false });
-      beam.position.set(item.x + 0.85, y + 6.1, item.z + 0.3);
-      beam.rotation.z = 0.55;
+      const shaft = new THREE.BoxGeometry(1.5, 5.5, 1.5);
+      shaft.translate(0, 2.6, 0);
+      bricks.push(placed(shaft, item.x, y, item.z, item.rot || 0));
     } else {
-      const mesh = addOutlined(props, box(item.w, item.h, item.d), ruin, { weight: 0.03 });
-      mesh.position.set(item.x, y + item.h * 0.5, item.z);
-      mesh.rotation.y = item.rot || 0;
-      const cap = addOutlined(props, box(item.w * 0.48, Math.max(0.18, item.h * 0.18), item.d * 1.05), ruin, { weight: 0.02 });
-      cap.position.set(item.x + item.w * 0.18, y + item.h + 0.05, item.z);
-      cap.rotation.set(0.55, (item.rot || 0) + 0.4, 0.18);
+      const wall = new THREE.BoxGeometry(item.w, item.h, item.d);
+      wall.translate(0, item.h * 0.5, 0);
+      bricks.push(placed(wall, item.x, y, item.z, item.rot || 0));
     }
   }
 
-  const hills = [[-62, -78, 36, 12], [74, -64, 42, 11], [8, -96, 38, 13]];
-  for (const [x, z, radius, height] of hills) {
-    const mesh = addOutlined(scene, new THREE.ConeGeometry(radius, height, 6), hillMat, { weight: 0.2, edges: false });
-    mesh.position.set(x, height * 0.35, z);
+  const truck = new THREE.Group();
+  const cab = new THREE.BoxGeometry(1.5, 1.3, 1.6);
+  const bed = new THREE.BoxGeometry(2.4, 0.7, 1.5);
+  bed.translate(0, 0.5, 1.6);
+  cab.translate(0, 0.9, 0);
+  const truckMat = new THREE.MeshBasicMaterial({ map: brickTexture(), color: palette.paper });
+  truck.add(new THREE.Mesh(cab, sackMat));
+  truck.add(new THREE.Mesh(bed, truckMat));
+  const wheel = new THREE.CylinderGeometry(0.38, 0.38, 0.22, 8);
+  wheel.rotateZ(Math.PI / 2);
+  for (const z of [0.2, 1.7]) {
+    const w = new THREE.Mesh(wheel, beamMat);
+    w.position.set(0.85, 0.38, z);
+    truck.add(w);
+  }
+  truck.position.set(11, heightAt(11, -6), -6);
+  truck.rotation.y = 0.5;
+  truck.rotation.z = 0.18;
+  scene.add(truck);
+
+  if (bricks.length) scene.add(new THREE.Mesh(mergeColored(bricks.map((geo) => ({ geo, color: paper }))), brickMat));
+  if (sacks.length) scene.add(new THREE.Mesh(mergeColored(sacks.map((geo) => ({ geo, color: paper }))), sackMat));
+  if (beams.length) {
+    const hedgehog = new THREE.Mesh(
+      mergeColored(beams.map((geo) => ({ geo, color: paper }))),
+      beamMat,
+    );
+    scene.add(hedgehog);
   }
 
-  const sun = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: sunTexture(),
-    transparent: true,
-    depthWrite: false,
-    fog: false,
-  }));
-  sun.position.set(-18, 23, -46);
-  sun.scale.set(9, 9, 1);
-  scene.add(sun);
+  const treeMesh = new THREE.InstancedMesh(card, canopyMat, Math.max(trees.length, 1));
+  treeMesh.layers.set(DECOR);
+  treeMesh.count = trees.length;
+  treeMesh.userData.spots = trees;
+  const m = new THREE.Matrix4();
+  trees.forEach((spot, index) => {
+    const [x, y, z, scale] = spot;
+    m.compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion(),
+      new THREE.Vector3(scale, scale * 1.05, scale),
+    );
+    treeMesh.setMatrixAt(index, m);
+  });
+  treeMesh.instanceMatrix.needsUpdate = true;
+  scene.add(treeMesh);
 
-  const post = box(0.12, 1.6, 0.12);
-  const board = box(1.15, 0.55, 0.08);
-  const sign = new THREE.Group();
-  sign.position.set(8.5, heightAt(8.5, 4.2), 4.2);
-  sign.rotation.y = -0.4;
-  const postMesh = addOutlined(sign, post, trunk, { weight: 0.02, edges: false });
-  postMesh.position.y = 0.8;
-  postMesh.rotation.z = 0.08;
-  const boardMesh = addOutlined(sign, board, ruin, { weight: 0.02 });
-  boardMesh.position.set(0.05, 1.45, 0);
-  boardMesh.rotation.z = -0.06;
-  props.add(sign);
-
-  for (let i = 0; i < 5; i++) {
-    const x = -12 + i * 1.15;
-    const z = 7.5 + (i % 2) * 0.35;
-    const picket = addOutlined(props, box(0.1, 0.7 + (i % 3) * 0.18, 0.08), trunk, { weight: 0.015, edges: false });
-    picket.position.set(x, heightAt(x, z) + 0.4, z);
-    picket.rotation.z = (i - 2) * 0.05;
-    picket.rotation.y = 0.2;
+  const cloudMap = cloudTexture();
+  const clouds = new THREE.Group();
+  clouds.layers.set(DECOR);
+  const cloudMat = new THREE.SpriteMaterial({ map: cloudMap, transparent: true, depthWrite: false, fog: true });
+  const cloudSpots = [[-18, 18, -30], [8, 22, -48], [24, 16, -18], [-30, 20, -60], [4, 26, -70]];
+  for (const [x, y, z] of cloudSpots) {
+    const sprite = new THREE.Sprite(cloudMat);
+    sprite.position.set(x, y, z);
+    sprite.scale.set(14, 7, 1);
+    sprite.layers.set(DECOR);
+    clouds.add(sprite);
   }
+  scene.add(clouds);
+
+  const washes = new THREE.Group();
+  washes.layers.set(DECOR);
+  const washSpots = [
+    [-22, 24, -40, "#5a6a38", 26, 10],
+    [16, 28, -55, "#8d4a30", 22, 8],
+    [6, 20, -24, "#5a6a38", 18, 7],
+  ];
+  for (const [x, y, z, hex, w, h] of washSpots) {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: washTexture(hex),
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.55,
+    }));
+    sprite.position.set(x, y, z);
+    sprite.scale.set(w, h, 1);
+    sprite.layers.set(DECOR);
+    washes.add(sprite);
+  }
+  scene.add(washes);
+
+  const smokeMap = smokeTexture();
+  const smokeMat = new THREE.SpriteMaterial({ map: smokeMap, transparent: true, depthWrite: false, opacity: 0.75 });
+  const smoke = new THREE.Group();
+  for (const [x, z] of [[-8, -60], [12, -66]]) {
+    const sprite = new THREE.Sprite(smokeMat.clone());
+    sprite.position.set(x, heightAt(x, z) + 6, z);
+    sprite.scale.set(4, 9, 1);
+    sprite.userData.base = sprite.position.y;
+    sprite.layers.set(DECOR);
+    smoke.add(sprite);
+  }
+  scene.add(smoke);
+
+  return { clouds, smoke, trees: treeMesh };
 }
