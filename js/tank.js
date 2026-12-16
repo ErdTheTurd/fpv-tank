@@ -57,7 +57,7 @@ export function createTank({ mats, number = 0, chalk = null }) {
     { geometry: cyl(0.15, 0.15, 0.72, 6), position: [0.48, 1.24, 1.42], rotation: [0, 0, Math.PI / 2] },
   ], steel);
 
-  const wheelGeo = cyl(0.3, 0.3, 0.2, 6).clone();
+  const wheelGeo = cyl(0.3, 0.3, 0.2, 8).clone();
   wheelGeo.rotateZ(Math.PI / 2);
   const bases = [];
   for (const side of [-1, 1]) {
@@ -97,11 +97,12 @@ export function createTank({ mats, number = 0, chalk = null }) {
 
   if (chalk && number) {
     const plate = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.55, 0.55),
+      new THREE.PlaneGeometry(0.72, 0.72),
       new THREE.MeshBasicMaterial({ map: chalk, transparent: true, depthWrite: false }),
     );
-    plate.position.set(0.9, 0.36, 0.05);
-    plate.rotation.y = Math.PI / 2;
+    plate.position.set(0.72, 0.42, -0.15);
+    plate.rotation.y = Math.PI;
+    plate.scale.setScalar(1.15);
     plate.layers.set(1);
     turret.add(plate);
   }
