@@ -57,7 +57,7 @@ export function createTank({ mats, number = 0, chalk = null }) {
     { geometry: cyl(0.15, 0.15, 0.72, 6), position: [0.48, 1.24, 1.42], rotation: [0, 0, Math.PI / 2] },
   ], steel);
 
-  const wheelGeo = cyl(0.3, 0.3, 0.2, 8).clone();
+  const wheelGeo = cyl(0.3, 0.3, 0.2, 6).clone();
   wheelGeo.rotateZ(Math.PI / 2);
   const bases = [];
   for (const side of [-1, 1]) {
@@ -97,12 +97,11 @@ export function createTank({ mats, number = 0, chalk = null }) {
 
   if (chalk && number) {
     const plate = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.72, 0.72),
+      new THREE.PlaneGeometry(0.55, 0.55),
       new THREE.MeshBasicMaterial({ map: chalk, transparent: true, depthWrite: false }),
     );
-    plate.position.set(0.72, 0.42, -0.15);
+    plate.position.set(0.62, 0.34, -0.42);
     plate.rotation.y = Math.PI;
-    plate.scale.setScalar(1.15);
     plate.layers.set(1);
     turret.add(plate);
   }
@@ -115,12 +114,15 @@ export function createTank({ mats, number = 0, chalk = null }) {
   gun.add(barrelPivot);
   meshFrom(barrelPivot, [
     { geometry: box(0.72, 0.3, 0.28), position: [0, -0.04, -0.06] },
-    { geometry: cyl(0.09, 0.11, 2.4, 6), position: [0, 0, -1.2], rotation: [Math.PI / 2, 0, 0] },
-    { geometry: cyl(0.13, 0.13, 0.18, 6), position: [0, 0, -2.46], rotation: [Math.PI / 2, 0, 0] },
+    { geometry: cyl(0.09, 0.1, 2.05, 8), position: [0, 0, -1.05], rotation: [Math.PI / 2, 0, 0] },
+    { geometry: cyl(0.16, 0.16, 0.32, 8), position: [0, 0, -2.18], rotation: [Math.PI / 2, 0, 0] },
+    { geometry: box(0.22, 0.05, 0.12), position: [0, 0.1, -2.18] },
+    { geometry: box(0.05, 0.2, 0.1), position: [0.12, 0, -2.16] },
+    { geometry: box(0.05, 0.2, 0.1), position: [-0.12, 0, -2.16] },
   ], steel);
 
   const muzzle = new THREE.Object3D();
-  muzzle.position.set(0, 0, -2.58);
+  muzzle.position.set(0, 0, -2.4);
   barrelPivot.add(muzzle);
 
   const camMount = new THREE.Group();

@@ -17,7 +17,6 @@ import {
   chalkTexture,
   createInkPass,
   createRenderer,
-  fogColor,
   initSketch,
   makePaint,
   makeStripe,
@@ -41,12 +40,6 @@ export function createGame(canvas, palette, hooks) {
   let renderer = null;
   let ink = null;
   let motion = null;
-  const treeCam = new THREE.Vector3();
-  const treeP = new THREE.Vector3();
-  const treeS = new THREE.Vector3();
-  const treeQ = new THREE.Quaternion();
-  const treeM = new THREE.Matrix4();
-  const treeUp = new THREE.Vector3(0, 1, 0);
   let showFps = false;
   let draws = 0;
   let scene = null;
@@ -100,10 +93,9 @@ export function createGame(canvas, palette, hooks) {
     initSketch(palette);
     renderer = createRenderer(canvas);
     scene = new THREE.Scene();
-    const fog = fogColor();
-    const paper = new THREE.Color(palette.paper);
-    scene.background = paper;
-    scene.fog = new THREE.Fog(paper, 36, 120);
+    const haze = new THREE.Color(palette.sky);
+    scene.background = haze;
+    scene.fog = new THREE.Fog(haze, 52, 150);
     camera = new THREE.PerspectiveCamera(BASE_FOV, aspect(), 0.05, 280);
     camera.position.set(0, 3.4, 18);
     camera.lookAt(0, 1.4, -4);
@@ -127,7 +119,7 @@ export function createGame(canvas, palette, hooks) {
         transparent: true,
         depthWrite: false,
         side: THREE.DoubleSide,
-        color: 0xffffff,
+        color: palette.ink,
         opacity: 0,
       });
       const mesh = new THREE.Mesh(puffGeo, mat);
@@ -142,7 +134,7 @@ export function createGame(canvas, palette, hooks) {
         map: puffMap,
         transparent: true,
         depthWrite: false,
-        color: 0xffffff,
+        color: palette.ink,
         opacity: 0,
         polygonOffset: true,
         polygonOffsetFactor: -2,
@@ -262,8 +254,7 @@ export function createGame(canvas, palette, hooks) {
     cockpitMats = makePaint(palette.charcoal, palette.charcoal, 0);
     cockpit = createCockpit(cockpitMats.steel);
     cockpit.traverse((obj) => { obj.frustumCulled = false; });
-    cockpitMats.steel.uniforms.uColor.value.set(palette.paper);
-    cockpitMats.steel.uniforms.uColorB.value.set(palette.paper);
+    cockpitMats.steel.uniforms.uLight.value = 0.32;
     camera.add(cockpit);
   }
 
@@ -351,9 +342,9 @@ export function createGame(canvas, palette, hooks) {
   }
 
   function spawnRook(spot, number) {
-    const mats = makePaint(palette.accent, palette.rust, 0.4);
+    const mats = makePaint(palette.olive, palette.khaki, 1);
     const parts = createTank({ mats, number, chalk: chalkFor(number) });
-    const stripe = makeStripe(palette.khaki, mats.flash);
+    const stripe = makeStripe(palette.accent, mats.flash);
     addOutlined(parts.turret, new THREE.BoxGeometry(0.1, 0.12, 1.15), stripe, {
       position: [0.92, 0.2, 0.02],
       weight: 0.01,
@@ -594,7 +585,7 @@ export function createGame(canvas, palette, hooks) {
   function spawnPuff(point, scale) {
     const puff = puffPool.find((item) => item.life <= 0);
     if (!puff) return;
-    puff.life = 0.75;
+    puff.life = 0.5;
     puff.max = scale;
     puff.mesh.visible = true;
     puff.mesh.position.set(point.x, point.y, point.z);
@@ -640,7 +631,7 @@ export function createGame(canvas, palette, hooks) {
       dir.z = z;
     }
     pos.addScaledVector(dir, 0.45);
-    spawnPuff({ x: pos.x, y: pos.y, z: pos.z }, owner === "player" ? 1.7 : 1.15);
+    spawnPuff({ x: pos.x, y: pos.y, z: pos.z }, owner === "player" ? 1.15 : 0.9);
     if (owner === "player") {
       spawnPuff({
         x: pos.x - dir.x * 1.4,
@@ -867,7 +858,7 @@ export function createGame(canvas, palette, hooks) {
     for (const puff of puffPool) {
       if (puff.life <= 0) continue;
       puff.life -= dt;
-      const k = Math.max(0, puff.life / 0.75);
+      const k = Math.max(0, puff.life / 0.5);
       const eased = 1 - k * k;
       puff.mesh.position.y += dt * 1.1;
       puff.mesh.scale.setScalar(puff.max * (0.4 + eased * 1.5));
@@ -895,20 +886,6 @@ export function createGame(canvas, palette, hooks) {
     if (motion) {
       const t = performance.now() / 1000;
       motion.clouds.position.x = Math.sin(t * 0.04) * 6;
-      if (motion.trees && motion.trees.userData.spots) {
-        camera.getWorldPosition(treeCam);
-        const spots = motion.trees.userData.spots;
-        for (let i = 0; i < spots.length; i++) {
-          const [x, y, z, scale] = spots[i];
-          const yaw = Math.atan2(treeCam.x - x, treeCam.z - z);
-          treeQ.setFromAxisAngle(treeUp, yaw);
-          treeP.set(x, y, z);
-          treeS.set(scale, scale * 1.05, scale);
-          treeM.compose(treeP, treeQ, treeS);
-          motion.trees.setMatrixAt(i, treeM);
-        }
-        motion.trees.instanceMatrix.needsUpdate = true;
-      }
       for (const puff of motion.smoke.children) {
         puff.position.y = puff.userData.base + ((t * 0.35) % 2.5);
       }

@@ -11,8 +11,8 @@ let STEEL = "#5c564c";
 let EDGE;
 const edgeCache = new Map();
 
-export const FOG_NEAR = 38;
-export const FOG_FAR = 112;
+export const FOG_NEAR = 52;
+export const FOG_FAR = 150;
 
 export function updateTime(seconds) {
   TIME.value = REDUCE ? 0 : seconds;
@@ -20,10 +20,10 @@ export function updateTime(seconds) {
 
 export function initSketch(palette) {
   INK = new THREE.Color(palette.ink);
-  FOG = new THREE.Color(palette.paper);
+  FOG = new THREE.Color(palette.sky);
   RUST = new THREE.Color(palette.rust);
-  TRACK = palette.khaki;
-  STEEL = palette.paper;
+  TRACK = palette.charcoal;
+  STEEL = palette.khaki;
   EDGE = new THREE.ShaderMaterial({
     uniforms: {
       uTime: TIME,
@@ -98,8 +98,6 @@ uniform float uLight;
 uniform float uFlat;
 uniform float uFlash;
 uniform float uTime;
-uniform float uLineAmt;
-uniform sampler2D uLines;
 varying vec3 vN;
 varying vec3 vW;
 varying vec2 vUv;
@@ -124,20 +122,75 @@ float stroke(vec2 p, float width) {
 }
 
 void main() {
-  vec3 base = uColor;
-  float blotch = hash(floor(vW.xz * 0.35 + vW.y * 0.15));
-  base = mix(base, uColorB, step(0.55, blotch) * uCamo);
-  float mark = 1.0 - texture2D(uLines, vUv * 1.6).r;
-  float tread = 0.0;
-  if (uStyle > 0.5) {
-    float gap = min(abs(fract(vUv.y * 8.0) - 0.5), abs(fract(vUv.x * 8.0) - 0.5));
-    tread = (1.0 - smoothstep(0.015, 0.07, gap)) * step(0.28, fract(vUv.x * 2.7 + vUv.y * 4.1));
+  vec3 N = normalize(vN);
+  if (uFlat > 0.5) {
+    vec3 flatN = normalize(cross(dFdx(vW), dFdy(vW)));
+    if (dot(flatN, N) < 0.0) flatN = -flatN;
+    N = flatN;
   }
-  base = mix(base, uInk, clamp(mark * uLineAmt + tread, 0.0, 1.0));
-  base = mix(base, uRust, clamp(uFlash, 0.0, 1.0));
+  vec3 L = normalize(vec3(0.42, 0.82, 0.22));
+  float lit = clamp(dot(N, L), 0.0, 1.0);
+  lit = mix(lit, lit * 0.45, clamp(1.0 - uLight, 0.0, 1.0));
+  float shadow = smoothstep(0.72, 0.18, lit);
+
+  float frame = floor(uTime * 8.0);
+  vec2 boil = vec2(
+    hash(vec2(frame, 2.3)) - 0.5,
+    hash(vec2(frame, 8.1)) - 0.5
+  ) * 0.08;
+
+  vec3 base = uColor;
+  float pigment = hash(floor(vW.xz * 0.55 + vW.y * 0.2));
+  base = mix(base, uColorB, step(0.62, pigment) * max(uCamo, 0.35));
+  float nick = step(0.9, hash(floor(vW.xz * 1.7 + 4.0)));
+  base = mix(base, mix(base, uInk, 0.45), nick * 0.65);
+
+  if (uStyle > 1.5) {
+    float slope = smoothstep(0.12, 0.5, 1.0 - clamp(N.y, 0.0, 1.0));
+    float field = vnoise(vW.xz * 0.045);
+    base = mix(uColor, uColorB, slope);
+    base = mix(base, uRust, step(0.72, field) * (1.0 - slope));
+    float rim = smoothstep(66.0, 86.0, length(vW.xz));
+    base = mix(base, uInk, rim * 0.35);
+  }
+
+  vec2 p = vW.xz * 2.4 + vW.xy * 0.55 + boil;
+  float h1 = stroke(vec2(p.x + p.y, 0.0), 0.045);
+  float h2 = stroke(vec2(p.x * 0.85 - p.y * 1.15, 0.0), 0.04);
+  float h3 = stroke(vec2(p.y * 1.35, 0.0), 0.035);
+  float pencil = h1 * shadow * 0.55
+    + h2 * step(0.42, shadow) * 0.4
+    + h3 * step(0.7, shadow) * 0.35;
+  pencil = clamp(pencil, 0.0, 1.0);
+
+  float grain = hash(floor(vW.xz * 28.0) + floor(vW.y * 9.0));
+  vec3 warm = mix(base, uRust, 0.07 * (1.0 - shadow));
+  vec3 cool = mix(base, uInk, 0.2);
+  vec3 col = mix(warm, cool, shadow * 0.85);
+  col *= 0.96 + grain * 0.1;
+  col = mix(col, uInk, pencil * 0.42);
+
+  if (uStyle > 1.5) {
+    float contour = smoothstep(0.04, 0.0, abs(fract(vW.y * 0.85) - 0.5));
+    float furrow = smoothstep(0.018, 0.0, abs(fract(vW.x * 0.15 + vW.z * 0.09) - 0.5));
+    col = mix(col, uInk, contour * 0.8 + furrow * 0.35);
+  }
+
+  if (uStyle > 0.5 && uStyle < 1.5) {
+    float tread = smoothstep(0.12, 0.02, abs(fract(vUv.y * 8.0) - 0.5));
+    col = mix(col, uInk, tread * 0.8);
+  }
+
+  float scratch = smoothstep(0.012, 0.0, abs(fract(vW.x * 0.7 + vW.z * 0.2 + vW.y) - 0.08));
+  col = mix(col, uInk, scratch * 0.35 * step(0.84, hash(floor(vW.xz * 0.8))));
+
+  col = mix(col, uRust, clamp(uFlash, 0.0, 1.0) * 0.45);
+
   float dist = distance(vW, cameraPosition);
-  base = mix(base, uFog, smoothstep(uFogNear, uFogFar, dist));
-  gl_FragColor = vec4(base, 1.0);
+  float fogF = smoothstep(uFogNear, uFogFar, dist);
+  col = mix(col, uFog, fogF);
+
+  gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }
 `;
@@ -183,7 +236,7 @@ void main() {
 }
 `;
 
-export function hatchMaterial({ a, b, mix = 0, flash = null, style = 0, light = 1, flat = 0, line = 0.4 }) {
+export function hatchMaterial({ a, b, mix = 0, flash = null, style = 0, light = 1, flat = 0 }) {
   return new THREE.ShaderMaterial({
     uniforms: {
       uColor: { value: new THREE.Color(a) },
@@ -199,8 +252,6 @@ export function hatchMaterial({ a, b, mix = 0, flash = null, style = 0, light = 
       uFlat: { value: flat },
       uFlash: flash || { value: 0 },
       uTime: TIME,
-      uLineAmt: { value: line },
-      uLines: { value: lineTexture() },
     },
     vertexShader: HATCH_VERT,
     fragmentShader: HATCH_FRAG,
@@ -237,9 +288,9 @@ export function makePaint(a, b, mix) {
   const flash = { value: 0 };
   return {
     flash,
-    body: hatchMaterial({ a, b, mix, flash, style: 0, line: 0.45 }),
-    track: hatchMaterial({ a: TRACK, b: TRACK, mix: 0, flash, style: 1, light: 0.75, line: 0.85 }),
-    steel: hatchMaterial({ a: STEEL, b: STEEL, mix: 0, flash, style: 0, light: 0.8, line: 1 }),
+    body: hatchMaterial({ a, b, mix, flash, style: 0 }),
+    track: hatchMaterial({ a: TRACK, b: TRACK, mix: 0, flash, style: 1, light: 0.75 }),
+    steel: hatchMaterial({ a: STEEL, b: STEEL, mix: 0, flash, style: 0, light: 0.8 }),
   };
 }
 
@@ -286,25 +337,19 @@ export function mergeParts(parts) {
   }
   const positions = new Float32Array(count * 3);
   const normals = new Float32Array(count * 3);
-  const uvs = new Float32Array(count * 2);
   let offset = 0;
-  let uvOffset = 0;
   for (const geo of chunks) {
     const p = geo.attributes.position;
     const n = geo.attributes.normal;
-    const uv = geo.attributes.uv;
     for (let i = 0; i < p.count; i++) {
       positions.set([p.getX(i), p.getY(i), p.getZ(i)], offset);
       normals.set([n.getX(i), n.getY(i), n.getZ(i)], offset);
-      if (uv) uvs.set([uv.getX(i), uv.getY(i)], uvOffset);
       offset += 3;
-      uvOffset += 2;
     }
   }
   const merged = new THREE.BufferGeometry();
   merged.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   merged.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
-  merged.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
   return merged;
 }
 
@@ -314,40 +359,29 @@ export function edgeMaterial() {
 
 export function blotchTexture() {
   const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 128;
+  canvas.height = 128;
   const g = canvas.getContext("2d");
-  g.clearRect(0, 0, 256, 256);
+  g.clearRect(0, 0, 128, 128);
   g.fillStyle = "#8d4a30";
-  g.globalAlpha = 0.4;
+  g.globalAlpha = 0.55;
   g.beginPath();
-  g.ellipse(118, 132, 28, 14, 0.3, 0.4, 5.4);
-  g.fill();
-  g.beginPath();
-  g.ellipse(146, 118, 16, 9, -0.4, 0.2, 4.8);
+  g.ellipse(64, 68, 18, 10, 0.3, 0, Math.PI * 2);
   g.fill();
   g.globalAlpha = 1;
   g.strokeStyle = "#241e1a";
   g.lineCap = "round";
-  g.lineWidth = 2.6;
-  const curls = [
-    [108, 120, 96, 100, 124, 92],
-    [140, 108, 168, 96, 176, 124],
-    [150, 140, 172, 156, 148, 168],
-    [100, 146, 86, 168, 112, 176],
-    [116, 100, 132, 78, 154, 96],
-    [96, 128, 78, 116, 88, 148],
+  g.lineWidth = 2.4;
+  const marks = [
+    [52, 64, 40, 48], [70, 60, 88, 50], [58, 74, 46, 90],
+    [74, 72, 96, 84], [48, 58, 36, 70],
   ];
-  for (const [x, y, cx, cy, x2, y2] of curls) {
+  for (const [x, y, x2, y2] of marks) {
     g.beginPath();
     g.moveTo(x, y);
-    g.quadraticCurveTo(cx, cy, x2, y2);
+    g.quadraticCurveTo((x + x2) / 2 + 3, (y + y2) / 2 - 4, x2, y2);
     g.stroke();
   }
-  g.lineWidth = 1.4;
-  g.beginPath();
-  g.ellipse(128, 128, 22, 12, 0.6, 0.5, 5.4);
-  g.stroke();
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -416,18 +450,14 @@ export function chalkTexture(label) {
   canvas.height = 256;
   const g = canvas.getContext("2d");
   g.clearRect(0, 0, 256, 256);
-  g.fillStyle = "#241e1a";
-  g.strokeStyle = "#241e1a";
-  g.lineWidth = 4;
+  g.fillStyle = "#f3e6c8";
   g.font = "150px Allerta Stencil, sans-serif";
   g.textAlign = "center";
   g.translate(128, 168);
-  g.rotate(-0.08);
-  g.globalAlpha = 0.35;
-  g.fillText(String(label), 6, 5);
-  g.globalAlpha = 1;
+  g.rotate(-0.06);
   g.fillText(String(label), 0, 0);
-  g.strokeText(String(label), 0, 0);
+  g.globalAlpha = 0.4;
+  g.fillText(String(label), 5, 4);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -493,7 +523,7 @@ export function sunTexture() {
   return tex;
 }
 
-function rndFactory(seed) {
+function paintRand(seed) {
   let s = seed;
   return () => {
     s = (s * 16807) % 2147483647;
@@ -501,233 +531,243 @@ function rndFactory(seed) {
   };
 }
 
-/** Field drawing, generated once. Tiled in world space by the ground shader. */
+/** Painted field, generated once. Lighter dry grass, dirt, ruts, craters. */
 export function fieldTexture() {
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
   canvas.height = 1024;
   const g = canvas.getContext("2d");
-  const rnd = rndFactory(48271);
-  g.fillStyle = "#f2e2c4";
+  const rnd = paintRand(12011);
+  g.fillStyle = "#d7c7a4";
   g.fillRect(0, 0, 1024, 1024);
-  g.fillStyle = "#5a6a38";
-  const washes = [[160, 240, 70, 26], [620, 180, 90, 22], [840, 760, 60, 20], [280, 820, 50, 16], [700, 520, 40, 14]];
-  for (const [x, y, rx, ry] of washes) {
-    g.globalAlpha = 0.16 + rnd() * 0.1;
+  const patches = [
+    ["#d8c7a2", 140, 180, 160, 70],
+    ["#8d9a62", 480, 220, 200, 80],
+    ["#715b34", 760, 140, 150, 60],
+    ["#b2b08a", 220, 640, 180, 70],
+    ["#8d4a30", 620, 700, 120, 48],
+    ["#5a6a38", 860, 820, 140, 50],
+    ["#e4d3b0", 400, 480, 90, 36],
+    ["#9a7a48", 120, 860, 110, 40],
+  ];
+  for (const [hex, x, y, rx, ry] of patches) {
+    g.fillStyle = hex;
+    g.globalAlpha = 0.55;
     g.beginPath();
-    g.ellipse(x, y, rx, ry, rnd() * 0.8 - 0.3, 0.4, 5.6);
+    g.ellipse(x, y, rx, ry, rnd() * 0.6 - 0.2, 0.2, 5.8);
     g.fill();
   }
-  g.fillStyle = "#8d4a30";
-  g.globalAlpha = 0.14;
-  g.beginPath();
-  g.ellipse(740, 340, 46, 16, -0.5, 0.2, 5.2);
-  g.fill();
-  g.globalAlpha = 0.72;
-  g.strokeStyle = "#241e1a";
+  g.globalAlpha = 0.45;
+  g.strokeStyle = "#5a6a38";
   g.lineCap = "round";
-  g.lineWidth = 1.3;
-  for (let n = 0; n < 46; n++) {
-    const x = 40 + rnd() * 940;
-    const y = 40 + rnd() * 940;
-    const ang = rnd() * Math.PI;
-    for (let k = 0; k < 4; k++) {
-      const ox = Math.cos(ang) * k * 3.2;
-      const oy = Math.sin(ang) * k * 3.2;
-      g.beginPath();
-      g.moveTo(x + ox, y + oy);
-      g.lineTo(x + ox + Math.cos(ang + 1.2) * (7 + rnd() * 8), y + oy + Math.sin(ang + 1.2) * (7 + rnd() * 8));
-      g.stroke();
-    }
+  for (let n = 0; n < 80; n++) {
+    const x = rnd() * 1024;
+    const y = rnd() * 1024;
+    g.lineWidth = 3 + rnd() * 5;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.quadraticCurveTo(x + 30, y - 8, x + 70 + rnd() * 40, y + (rnd() - 0.5) * 16);
+    g.stroke();
   }
-  g.globalAlpha = 0.5;
   g.strokeStyle = "#3e4228";
-  g.lineWidth = 1.1;
-  for (let n = 0; n < 70; n++) {
+  g.globalAlpha = 0.35;
+  g.lineWidth = 1.4;
+  for (let n = 0; n < 90; n++) {
     const x = rnd() * 1024;
     const y = rnd() * 1024;
     g.beginPath();
     g.moveTo(x, y);
-    g.lineTo(x + rnd() * 4 - 1, y - 6 - rnd() * 6);
-    g.moveTo(x + 3, y + 1);
-    g.lineTo(x + 4, y - 4 - rnd() * 4);
+    g.lineTo(x + rnd() * 3, y - 8 - rnd() * 6);
+    g.stroke();
+  }
+  g.strokeStyle = "#715b34";
+  g.globalAlpha = 0.55;
+  g.lineWidth = 6;
+  for (const [x, y, len] of [[180, 300, 220], [640, 120, 160], [400, 780, 200]]) {
+    g.beginPath();
+    g.moveTo(x, y);
+    g.quadraticCurveTo(x + 10, y + len * 0.5, x - 8, y + len);
     g.stroke();
   }
   g.strokeStyle = "#241e1a";
-  g.globalAlpha = 0.45;
-  g.lineWidth = 1.6;
-  for (const [x, y, len] of [[210, 300, 70], [760, 210, 50], [430, 640, 80]]) {
-    g.beginPath();
-    g.moveTo(x, y);
-    g.quadraticCurveTo(x + 8, y + len * 0.5, x - 6, y + len);
-    g.stroke();
-  }
-  g.lineWidth = 1.8;
-  for (const [x, y, r] of [[190, 280, 22], [800, 190, 16], [360, 800, 28]]) {
-    g.beginPath();
-    g.ellipse(x, y, r, r * 0.55, 0.4, 0.3, 5.5);
-    g.stroke();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.LinearSRGBColorSpace;
-  return tex;
-}
-
-/** Scratches, rivets, and short hatch clusters. Sampled by UV on metal and armour. */
-let lineCache = null;
-export function lineTexture() {
-  if (lineCache) return lineCache;
-  const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 256;
-  const g = canvas.getContext("2d");
-  g.fillStyle = "#ffffff";
-  g.fillRect(0, 0, 256, 256);
-  g.strokeStyle = "#1a1614";
-  g.lineCap = "round";
-  g.lineWidth = 2.2;
-  const scratches = [
-    [40, 8, 48, 120], [70, 20, 62, 150], [110, 4, 118, 90],
-    [150, 30, 158, 200], [190, 10, 198, 140], [220, 40, 228, 180],
-  ];
-  for (const [x, y, x2, y2] of scratches) {
-    g.beginPath();
-    g.moveTo(x, y);
-    g.quadraticCurveTo(x + 6, (y + y2) / 2, x2, y2);
-    g.stroke();
-  }
-  g.lineWidth = 3;
-  g.beginPath();
-  g.moveTo(8, 168);
-  g.quadraticCurveTo(128, 176, 248, 160);
-  g.stroke();
-  g.lineWidth = 1.3;
-  for (let i = 0; i < 5; i++) {
-    const x = 24 + i * 14;
-    g.beginPath();
-    g.moveTo(x, 200);
-    g.lineTo(x + 10, 214);
-    g.moveTo(x + 2, 208);
-    g.lineTo(x + 12, 222);
-    g.stroke();
-  }
+  g.globalAlpha = 0.4;
   g.lineWidth = 2;
-  for (const [x, y, r] of [[48, 60, 7], [130, 48, 5], [200, 80, 6], [90, 140, 4], [180, 210, 6]]) {
+  for (const [x, y, r] of [[240, 420, 34], [700, 560, 28], [480, 200, 18]]) {
     g.beginPath();
-    g.arc(x, y, r, 0.2, 6.0);
+    g.ellipse(x, y, r, r * 0.55, 0.4, 0.4, 5.6);
     g.stroke();
     g.beginPath();
-    g.moveTo(x - 1, y - r + 1);
-    g.lineTo(x + 2, y + 1);
+    g.ellipse(x + 3, y + 2, r * 0.45, r * 0.25, -0.2, 0.6, 5.2);
     g.stroke();
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.LinearSRGBColorSpace;
-  lineCache = tex;
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-/** Broken pencil strokes for shadow hatching. One tile, sampled in the composite. */
-export function hatchTexture() {
+/** Flat painted sky. Used as the scene background so there is no dome edge. */
+export function skyBackdrop() {
   const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 1024;
+  canvas.height = 512;
   const g = canvas.getContext("2d");
-  const rnd = rndFactory(7919);
-  g.fillStyle = "#ffffff";
-  g.fillRect(0, 0, 256, 256);
-  g.strokeStyle = "#1a1614";
-  g.lineCap = "round";
-  for (let n = 0; n < 28; n++) {
-    const x = rnd() * 256;
-    const y = rnd() * 256;
-    const len = 10 + rnd() * 22;
-    const ang = 0.55 + (rnd() - 0.5) * 0.35;
-    g.lineWidth = rnd() > 0.7 ? 2.4 : 1.3;
-    g.globalAlpha = 0.75 + rnd() * 0.25;
+  const rnd = paintRand(9001);
+  g.fillStyle = "#d1c8a5";
+  g.fillRect(0, 0, 1024, 512);
+  const bands = [
+    ["#f2e2c4", 0, 70],
+    ["#e7dcc0", 60, 90],
+    ["#d1c8a5", 140, 120],
+    ["#c3ad8d", 250, 140],
+    ["#d2b195", 360, 160],
+  ];
+  for (const [hex, y, h] of bands) {
+    g.fillStyle = hex;
+    g.globalAlpha = 0.85;
     g.beginPath();
-    g.moveTo(x, y);
-    g.quadraticCurveTo(x + Math.cos(ang) * len * 0.5 + 2, y + Math.sin(ang) * len * 0.5, x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    g.moveTo(0, y + 20);
+    for (let x = 0; x <= 1024; x += 64) {
+      g.lineTo(x, y + Math.sin(x * 0.02) * 10 + (rnd() - 0.5) * 14);
+    }
+    g.lineTo(1024, y + h + 30);
+    g.lineTo(0, y + h + 10);
+    g.fill();
+  }
+  g.globalAlpha = 0.35;
+  g.strokeStyle = "#c3ad8d";
+  g.lineCap = "round";
+  for (let n = 0; n < 18; n++) {
+    const y = 40 + rnd() * 300;
+    g.lineWidth = 8 + rnd() * 14;
+    g.beginPath();
+    g.moveTo(rnd() * 200, y);
+    g.quadraticCurveTo(400, y + (rnd() - 0.5) * 24, 700 + rnd() * 300, y + (rnd() - 0.5) * 18);
     g.stroke();
-    if (rnd() > 0.45) {
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Brick, sandbag, timber, and rusted plate. One atlas, generated once. */
+export function propAtlas() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const g = canvas.getContext("2d");
+  g.fillStyle = "#c6b48a";
+  g.fillRect(0, 0, 512, 512);
+
+  g.save();
+  g.beginPath();
+  g.rect(0, 256, 256, 256);
+  g.clip();
+  g.fillStyle = "#d2b195";
+  g.fillRect(0, 256, 256, 256);
+  g.fillStyle = "#8d4a30";
+  g.globalAlpha = 0.35;
+  g.fillRect(20, 300, 140, 80);
+  g.globalAlpha = 0.9;
+  g.strokeStyle = "#241e1a";
+  g.lineWidth = 3;
+  for (let row = 0; row < 8; row++) {
+    const y = 264 + row * 30;
+    g.beginPath();
+    g.moveTo(0, y);
+    g.lineTo(256, y + (row % 2) * 2);
+    g.stroke();
+    const shift = row % 2 ? 36 : 0;
+    for (let x = shift; x < 256; x += 72) {
       g.beginPath();
-      g.moveTo(x + 4, y + 3);
-      g.lineTo(x + Math.cos(ang) * len * 0.7 + 4, y + Math.sin(ang) * len * 0.7 + 2);
+      g.moveTo(x, y);
+      g.lineTo(x + (row % 3) - 1, y + 30);
       g.stroke();
     }
   }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.LinearSRGBColorSpace;
-  return tex;
-}
+  g.restore();
 
-/** Loose sky wash. Irregular edge, no disc. */
-export function washTexture(hex) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 128;
-  const g = canvas.getContext("2d");
-  g.clearRect(0, 0, 256, 128);
-  g.fillStyle = hex;
+  g.save();
+  g.beginPath();
+  g.rect(256, 256, 256, 256);
+  g.clip();
+  g.fillStyle = "#b2b08a";
+  g.globalAlpha = 1;
+  g.fillRect(256, 256, 256, 256);
+  g.fillStyle = "#c6b48a";
+  g.strokeStyle = "#241e1a";
+  g.lineWidth = 3;
+  const sacks = [[310, 340], [400, 360], [340, 430], [430, 450], [300, 470]];
+  for (const [x, y] of sacks) {
+    g.globalAlpha = 0.9;
+    g.beginPath();
+    g.ellipse(x, y, 52, 28, 0.15, 0, Math.PI * 2);
+    g.fill();
+    g.globalAlpha = 1;
+    g.stroke();
+    g.beginPath();
+    g.moveTo(x - 24, y);
+    g.lineTo(x + 22, y + 2);
+    g.stroke();
+  }
+  g.restore();
+
+  g.save();
+  g.beginPath();
+  g.rect(0, 0, 256, 256);
+  g.clip();
+  g.fillStyle = "#8d6a42";
+  g.globalAlpha = 1;
+  g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = "#241e1a";
+  g.lineWidth = 3;
+  for (let x = 16; x < 256; x += 42) {
+    g.beginPath();
+    g.moveTo(x, 0);
+    g.quadraticCurveTo(x + 4, 128, x - 2, 256);
+    g.stroke();
+  }
+  g.lineWidth = 2;
+  g.globalAlpha = 0.7;
+  for (let y = 20; y < 256; y += 36) {
+    g.beginPath();
+    g.moveTo(0, y);
+    g.lineTo(256, y + 3);
+    g.stroke();
+  }
+  g.restore();
+
+  g.save();
+  g.beginPath();
+  g.rect(256, 0, 256, 256);
+  g.clip();
+  g.fillStyle = "#8a7a62";
+  g.globalAlpha = 1;
+  g.fillRect(256, 0, 256, 256);
+  g.fillStyle = "#8d4a30";
   g.globalAlpha = 0.45;
   g.beginPath();
-  g.ellipse(118, 72, 78, 22, -0.25, 0.5, 5.8);
+  g.ellipse(360, 80, 70, 36, 0.3, 0, Math.PI * 2);
   g.fill();
   g.beginPath();
-  g.ellipse(168, 60, 42, 14, 0.4, 0.2, 5.4);
+  g.ellipse(430, 160, 50, 28, -0.4, 0, Math.PI * 2);
   g.fill();
-  g.globalAlpha = 0.3;
-  g.beginPath();
-  g.ellipse(80, 78, 36, 12, 0.6, 0, Math.PI * 2);
-  g.fill();
-  g.globalCompositeOperation = "destination-out";
   g.globalAlpha = 0.85;
-  g.beginPath();
-  g.ellipse(60, 84, 28, 14, 0.2, 0, Math.PI * 2);
-  g.fill();
-  g.beginPath();
-  g.ellipse(190, 50, 22, 16, -0.4, 0, Math.PI * 2);
-  g.fill();
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-export function beamTexture() {
-  const canvas = document.createElement("canvas");
-  canvas.width = 128;
-  canvas.height = 256;
-  const g = canvas.getContext("2d");
-  g.fillStyle = "#f2e2c4";
-  g.fillRect(0, 0, 128, 256);
   g.strokeStyle = "#241e1a";
-  g.lineCap = "round";
-  g.globalAlpha = 0.8;
   g.lineWidth = 2;
-  for (const x of [28, 52, 78, 100]) {
+  for (let i = 0; i < 6; i++) {
     g.beginPath();
-    g.moveTo(x, 6);
-    g.quadraticCurveTo(x + 6, 120, x - 3, 250);
+    g.moveTo(270 + i * 8, 20);
+    g.quadraticCurveTo(300, 120, 280 + i * 6, 240);
     g.stroke();
   }
-  g.lineWidth = 1.2;
-  g.globalAlpha = 0.6;
-  for (let y = 30; y < 240; y += 38) {
-    g.beginPath();
-    g.moveTo(20, y);
-    g.lineTo(108, y + 4);
-    g.stroke();
-  }
+  g.restore();
+
   const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
   return tex;
 }
 
@@ -737,150 +777,37 @@ export function cloudTexture() {
   canvas.height = 128;
   const g = canvas.getContext("2d");
   g.clearRect(0, 0, 256, 128);
-  g.strokeStyle = "#241e1a";
-  g.lineWidth = 2;
-  g.lineCap = "round";
-  const arcs = [
-    [30, 80, 70, 78], [68, 60, 120, 64], [110, 78, 170, 58], [160, 70, 220, 76],
-    [48, 88, 100, 96], [130, 90, 190, 86],
-  ];
-  for (const [x, y, x2, y2] of arcs) {
-    g.beginPath();
-    g.moveTo(x, y);
-    g.quadraticCurveTo((x + x2) / 2, y - 18, x2, y2);
-    g.stroke();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-export function canopyTexture() {
-  const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 256;
-  const g = canvas.getContext("2d");
-  g.clearRect(0, 0, 256, 256);
-  g.fillStyle = "#5a6a38";
-  g.globalAlpha = 0.2;
-  g.beginPath();
-  g.ellipse(128, 118, 36, 16, 0.2, 0.8, 5.2);
-  g.fill();
-  g.globalAlpha = 1;
-  g.strokeStyle = "#241e1a";
-  g.lineCap = "round";
+  g.lineWidth = 3;
   g.lineJoin = "round";
-  g.lineWidth = 2.4;
-  const scallops = [
-    [62, 150, 88, 108, 118, 142],
-    [112, 140, 128, 96, 158, 136],
-    [150, 138, 186, 100, 204, 154],
-    [78, 132, 108, 86, 146, 118],
-    [140, 120, 168, 78, 196, 128],
-    [70, 162, 110, 176, 150, 158],
-    [148, 156, 176, 178, 198, 150],
+  g.lineCap = "round";
+  const clouds = [
+    [70, 78],
+    [150, 64],
   ];
-  for (const [x, y, cx, cy, x2, y2] of scallops) {
+  for (const [x, y] of clouds) {
+    g.fillStyle = "#d1c8a5";
+    g.globalAlpha = 0.95;
     g.beginPath();
-    g.moveTo(x, y);
-    g.quadraticCurveTo(cx, cy, x2, y2);
-    g.stroke();
-  }
-  g.lineWidth = 1.15;
-  for (let i = 0; i < 8; i++) {
-    const x = 146 + (i % 3) * 11;
-    const y = 124 + Math.floor(i / 3) * 12;
-    g.beginPath();
-    g.moveTo(x, y);
-    g.lineTo(x + 10, y + 4);
-    g.stroke();
-  }
-  g.lineWidth = 2.6;
-  g.beginPath();
-  g.moveTo(124, 168);
-  g.quadraticCurveTo(118, 210, 112, 248);
-  g.moveTo(134, 172);
-  g.quadraticCurveTo(140, 210, 146, 246);
-  g.stroke();
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-export function brickTexture() {
-  const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 256;
-  const g = canvas.getContext("2d");
-  g.fillStyle = "#f2e2c4";
-  g.fillRect(0, 0, 256, 256);
-  g.fillStyle = "#8d4a30";
-  g.globalAlpha = 0.22;
-  g.fillRect(20, 40, 140, 90);
-  g.globalAlpha = 0.9;
-  g.strokeStyle = "#241e1a";
-  g.lineWidth = 2;
-  for (let row = 0; row < 8; row++) {
-    const y = 8 + row * 30;
-    g.beginPath();
-    g.moveTo(0, y);
-    g.lineTo(256, y + (row % 2));
-    g.stroke();
-    const shift = row % 2 ? 40 : 0;
-    for (let x = shift; x < 256; x += 80) {
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x + (row % 3) - 1, y + 30);
-      g.stroke();
-    }
-  }
-  g.lineWidth = 1.4;
-  g.beginPath();
-  g.moveTo(40, 70);
-  g.lineTo(90, 110);
-  g.lineTo(70, 160);
-  g.stroke();
-  g.globalCompositeOperation = "destination-out";
-  g.globalAlpha = 1;
-  g.beginPath();
-  g.moveTo(0, 0);
-  const bite = [0, 22, 18, 8, 36, 28, 54, 6, 70, 24, 96, 4, 120, 30, 148, 10, 170, 26, 200, 6, 230, 22, 256, 8];
-  for (let i = 0; i < bite.length; i += 2) g.lineTo(bite[i], bite[i + 1]);
-  g.lineTo(256, 0);
-  g.closePath();
-  g.fill();
-  g.globalCompositeOperation = "source-over";
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-export function sackTexture() {
-  const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 256;
-  const g = canvas.getContext("2d");
-  g.fillStyle = "#f2e2c4";
-  g.fillRect(0, 0, 256, 256);
-  g.fillStyle = "#b2b08a";
-  g.globalAlpha = 0.45;
-  for (const [x, y] of [[70, 150], [140, 160], [100, 90], [170, 100]]) {
-    g.beginPath();
-    g.ellipse(x, y, 48, 28, 0.1, 0, Math.PI * 2);
+    g.moveTo(x - 46, y + 8);
+    g.quadraticCurveTo(x - 36, y - 16, x - 12, y - 6);
+    g.quadraticCurveTo(x + 2, y - 26, x + 22, y - 4);
+    g.quadraticCurveTo(x + 48, y - 14, x + 44, y + 10);
+    g.quadraticCurveTo(x + 8, y + 18, x - 46, y + 8);
     g.fill();
-  }
-  g.globalAlpha = 0.9;
-  g.strokeStyle = "#241e1a";
-  g.lineWidth = 2;
-  for (const [x, y] of [[70, 150], [140, 160], [100, 90], [170, 100]]) {
+    g.fillStyle = "#f2e2c4";
     g.beginPath();
-    g.ellipse(x, y, 48, 28, 0.15, 0.2, 6.0);
-    g.stroke();
+    g.moveTo(x - 40, y + 2);
+    g.quadraticCurveTo(x - 28, y - 14, x - 6, y - 2);
+    g.quadraticCurveTo(x + 8, y - 18, x + 24, y);
+    g.quadraticCurveTo(x + 18, y + 12, x - 40, y + 2);
+    g.fill();
+    g.globalAlpha = 1;
+    g.strokeStyle = "#241e1a";
     g.beginPath();
-    g.moveTo(x - 20, y);
-    g.lineTo(x + 18, y + 2);
+    g.moveTo(x - 44, y + 6);
+    g.quadraticCurveTo(x - 34, y - 14, x - 10, y - 4);
+    g.quadraticCurveTo(x + 4, y - 22, x + 24, y - 2);
+    g.quadraticCurveTo(x + 46, y - 10, x + 40, y + 8);
     g.stroke();
   }
   const tex = new THREE.CanvasTexture(canvas);
@@ -895,14 +822,19 @@ export function smokeTexture() {
   const g = canvas.getContext("2d");
   g.clearRect(0, 0, 128, 256);
   g.strokeStyle = "#241e1a";
-  g.lineWidth = 1.5;
+  g.lineWidth = 2.4;
   g.lineCap = "round";
   for (let i = 0; i < 6; i++) {
     const y = 220 - i * 32;
+    const rx = 16 + i * 5;
+    g.fillStyle = i % 2 ? "#c3ad8d" : "#d2b195";
+    g.globalAlpha = 0.55;
     g.beginPath();
-    g.moveTo(50, y);
-    g.quadraticCurveTo(70, y - 16, 80, y);
-    g.quadraticCurveTo(96, y + 14, 110, y - 4);
+    g.ellipse(64 + (i % 2 ? 8 : -6), y, rx, 18, 0.15, 0.4, 5.6);
+    g.fill();
+    g.globalAlpha = 0.9;
+    g.beginPath();
+    g.ellipse(64 + (i % 2 ? 8 : -6), y, rx, 18, 0.1, 0.5, 5.4);
     g.stroke();
   }
   const tex = new THREE.CanvasTexture(canvas);
@@ -925,12 +857,12 @@ float stroke(float x, float w) {
 
 void main() {
   vec3 N = normalize(vN);
-  vec3 paint = texture2D(uMap, vW.xz * 0.045).rgb;
-  paint = pow(max(paint, vec3(0.0)), vec3(2.2));
-  float slope = smoothstep(0.25, 0.7, 1.0 - clamp(N.y, 0.0, 1.0));
-  float h1 = stroke(vW.x * 0.55 + vW.z * 0.4, 0.04);
-  float pencil = h1 * slope * 0.65;
+  vec3 paint = texture2D(uMap, vW.xz * 0.04).rgb;
+  float slope = smoothstep(0.2, 0.7, 1.0 - clamp(N.y, 0.0, 1.0));
+  float h1 = stroke(vW.x * 0.35 + vW.z * 0.22, 0.035);
+  float pencil = h1 * slope * 0.45;
   vec3 col = mix(paint, uInk, pencil);
+  col = mix(col, uInk, slope * 0.12);
   float dist = distance(vW, cameraPosition);
   col = mix(col, uFog, smoothstep(uFogNear, uFogFar, dist));
   gl_FragColor = vec4(col, 1.0);
@@ -995,7 +927,6 @@ export function createInkPass(renderer) {
       uJitter: jitter,
       uInk: { value: new THREE.Color("#241e1a") },
       uGrain: { value: paperTile() },
-      uHatch: { value: hatchTexture() },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -1009,7 +940,6 @@ export function createInkPass(renderer) {
       uniform sampler2D tNormal;
       uniform sampler2D tDepth;
       uniform sampler2D uGrain;
-      uniform sampler2D uHatch;
       uniform vec2 uRes;
       uniform vec2 uJitter;
       uniform float uNear;
@@ -1022,72 +952,27 @@ export function createInkPass(renderer) {
         return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear));
       }
 
-      float washNoise(vec2 p) {
-        float a = texture2D(uGrain, p * 0.37).r;
-        float b = texture2D(uGrain, p * 0.13 + 0.37).r;
-        return a * 0.65 + b * 0.35;
-      }
-
-      float satOf(vec3 c) {
-        return max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
-      }
-
       void main() {
-        vec3 paper = vec3(0.949, 0.886, 0.769);
-        vec2 texel = (1.0 / uRes) * (1.15 + uJitter * 0.25);
-        vec2 skew = vec2(9.0, -6.0) / uRes;
-        vec3 local = texture2D(tColor, vUv).rgb;
-        vec3 pigment = texture2D(tColor, vUv + skew).rgb;
+        vec2 texel = (1.0 / uRes) * (1.15 + uJitter);
+        vec3 col = texture2D(tColor, vUv).rgb;
         float z0 = viewZ(texture2D(tDepth, vUv).r);
         float zx = viewZ(texture2D(tDepth, vUv + vec2(texel.x, 0.0)).r);
         float zy = viewZ(texture2D(tDepth, vUv + vec2(0.0, texel.y)).r);
         float depthEdge = max(abs(z0 - zx), abs(z0 - zy)) / max(abs(z0), 1.0);
-        float skyCut = smoothstep(70.0, 130.0, max(abs(z0), max(abs(zx), abs(zy))));
-        depthEdge *= 1.0 - skyCut;
         vec3 n0 = texture2D(tNormal, vUv).rgb;
         vec3 nx = texture2D(tNormal, vUv + vec2(texel.x, 0.0)).rgb;
         vec3 ny = texture2D(tNormal, vUv + vec2(0.0, texel.y)).rgb;
         float normalEdge = max(distance(n0, nx), distance(n0, ny));
-        normalEdge *= 1.0 - skyCut * 0.85;
-        float chroma = distance(local, paper);
-        float subject = smoothstep(0.22, 0.48, chroma);
-        float edge = max(
-          smoothstep(mix(0.028, 0.012, subject), 0.08, depthEdge),
-          smoothstep(mix(0.18, 0.08, subject), 0.45, normalEdge)
-        );
-        float fade = smoothstep(28.0, 100.0, abs(z0));
-        edge *= 1.0 - fade * 0.85;
-
-        float grain = washNoise(gl_FragCoord.xy / 170.0 + uJitter * 0.02);
-        float blot = smoothstep(0.42, 0.74, grain);
-        float washChroma = distance(pigment, paper);
-        float wash = blot * smoothstep(0.05, 0.2, washChroma) * (0.55 + grain * 0.6);
-        wash *= 1.0 - fade * 0.7;
-        wash = mix(wash, max(wash, 0.5), smoothstep(0.26, 0.48, washChroma));
-        vec3 page = mix(paper, pigment, clamp(wash, 0.0, 0.62));
-
-        vec3 N = normalize(n0 * 2.0 - 1.0);
-        float light = clamp(dot(N, normalize(vec3(-0.25, 0.85, 0.35))), 0.0, 1.0);
-        float shadow = (1.0 - light) * (1.0 - fade * 0.5);
-        vec2 hatchUv = gl_FragCoord.xy / 70.0;
-        hatchUv += n0.xy * 0.08;
-        float strokes = 1.0 - texture2D(uHatch, hatchUv).r;
-        float strokes2 = 1.0 - texture2D(uHatch, vec2(hatchUv.y, -hatchUv.x) * 0.85 + 0.37).r;
-        float h = step(0.72, shadow) * strokes + step(0.88, shadow) * strokes2;
-        page = mix(page, uInk, h * 0.8);
-
-        float lum = dot(local, vec3(0.299, 0.587, 0.114));
-        float lumX = dot(texture2D(tColor, vUv + vec2(texel.x, 0.0)).rgb, vec3(0.299, 0.587, 0.114));
-        float lumY = dot(texture2D(tColor, vUv + vec2(0.0, texel.y)).rgb, vec3(0.299, 0.587, 0.114));
-        float detail = smoothstep(0.06, 0.18, max(abs(lum - lumX), abs(lum - lumY)));
-        float darkness = 1.0 - lum;
-        float inkMark = smoothstep(0.48, 0.7, darkness) * (1.0 - smoothstep(0.05, 0.14, satOf(local)));
-        inkMark *= 1.0 - fade * 0.8;
-        float ink = max(max(edge, detail * (1.0 - fade * 0.55)), inkMark);
-        page = mix(page, uInk, ink * mix(0.9, 1.0, subject));
-        float speckle = texture2D(uGrain, gl_FragCoord.xy / 96.0).r;
-        page *= 0.93 + speckle * 0.1;
-        gl_FragColor = vec4(page, 1.0);
+        float skyCut = smoothstep(90.0, 150.0, max(abs(z0), max(abs(zx), abs(zy))));
+        depthEdge *= 1.0 - skyCut;
+        normalEdge *= 1.0 - skyCut;
+        float edge = max(smoothstep(0.012, 0.055, depthEdge), smoothstep(0.1, 0.36, normalEdge));
+        float fade = smoothstep(40.0, 130.0, abs(z0));
+        edge *= 1.0 - fade * 0.8;
+        float grain = texture2D(uGrain, gl_FragCoord.xy / 180.0).r;
+        col *= 0.97 + grain * 0.06;
+        col = mix(col, uInk, clamp(edge, 0.0, 1.0) * 0.9);
+        gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
