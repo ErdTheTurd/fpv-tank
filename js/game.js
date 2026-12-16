@@ -15,6 +15,7 @@ import {
   addOutlined,
   blotchTexture,
   chalkTexture,
+  createInkPass,
   createRenderer,
   fogColor,
   initSketch,
@@ -38,6 +39,10 @@ const ROMAN = ["", "I", "II", "III"];
 
 export function createGame(canvas, palette, hooks) {
   let renderer = null;
+  let ink = null;
+  let motion = null;
+  let showFps = false;
+  let draws = 0;
   let scene = null;
   let camera = null;
   let audio = null;
@@ -95,8 +100,10 @@ export function createGame(canvas, palette, hooks) {
     camera = new THREE.PerspectiveCamera(BASE_FOV, aspect(), 0.05, 280);
     camera.position.set(0, 3.4, 18);
     camera.lookAt(0, 1.4, -4);
+    camera.layers.enable(1);
     scene.add(camera);
-    buildWorld(scene, palette);
+    motion = buildWorld(scene, palette);
+    ink = createInkPass(renderer);
     obstacles = coverList();
     audio = createAudio();
     shellHead = new THREE.SphereGeometry(0.11, 6, 5);
@@ -107,7 +114,7 @@ export function createGame(canvas, palette, hooks) {
     rookShellMat = new THREE.MeshBasicMaterial({ color: palette.ink });
     const puffGeo = new THREE.PlaneGeometry(1, 1);
     const puffMap = blotchTexture();
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < 10; i++) {
       const mat = new THREE.MeshBasicMaterial({
         map: puffMap,
         transparent: true,
@@ -117,11 +124,12 @@ export function createGame(canvas, palette, hooks) {
       });
       const mesh = new THREE.Mesh(puffGeo, mat);
       mesh.visible = false;
+      mesh.layers.set(1);
       scene.add(mesh);
       puffPool.push({ mesh, mat, life: 0, max: 1 });
     }
     const decalGeo = new THREE.PlaneGeometry(1, 1);
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 8; i++) {
       const mat = new THREE.MeshBasicMaterial({
         map: puffMap,
         transparent: true,
@@ -135,6 +143,7 @@ export function createGame(canvas, palette, hooks) {
       const mesh = new THREE.Mesh(decalGeo, mat);
       mesh.rotation.x = -Math.PI / 2;
       mesh.visible = false;
+      mesh.layers.set(1);
       scene.add(mesh);
       decals.push({ mesh, mat, life: 0 });
     }
@@ -166,6 +175,7 @@ export function createGame(canvas, palette, hooks) {
 
   function onKeyDown(event) {
     if (typing(event)) return;
+    if (event.code === "KeyF" && !event.repeat) showFps = !showFps;
     keys.add(event.code);
   }
 
@@ -542,7 +552,7 @@ export function createGame(canvas, palette, hooks) {
     body.yawPivot.rotation.y = body.yaw;
     body.turret.rotation.y = wrapTurret(body.turretYaw - body.yaw);
     body.gun.rotation.x = body.gunPitch;
-    for (const wheel of body.wheels) wheel.rotation.x = body.dist * 0.9;
+    if (body.spinWheels) body.spinWheels(body.dist);
   }
 
   function wrapTurret(angle) {
@@ -599,6 +609,8 @@ export function createGame(canvas, palette, hooks) {
     const group = new THREE.Group();
     group.add(new THREE.Mesh(shellHead, mat));
     group.add(new THREE.Mesh(shellTail, mat));
+    group.layers.set(1);
+    group.traverse((obj) => obj.layers.set(1));
     scene.add(group);
     return group;
   }
@@ -871,6 +883,13 @@ export function createGame(canvas, palette, hooks) {
     const kickAmt = shake * shake;
     camera.position.set((jx - 0.5) * kickAmt * 0.055, (jy - 0.5) * kickAmt * 0.04, 0);
     audio.engine(Math.min(1, Math.abs(player.speed) / 9));
+    if (motion) {
+      const t = performance.now() / 1000;
+      motion.clouds.position.x = Math.sin(t * 0.04) * 6;
+      for (const puff of motion.smoke.children) {
+        puff.position.y = puff.userData.base + ((t * 0.35) % 2.5);
+      }
+    }
   }
 
   function hudState() {
@@ -901,6 +920,9 @@ export function createGame(canvas, palette, hooks) {
       viewYaw: player ? player.turretYaw : 0,
       blips,
       pings: pings.map((ping) => ({ x: ping.x, z: ping.z, life: ping.life })),
+      fps,
+      draws,
+      showFps,
     };
   }
 
@@ -917,8 +939,9 @@ export function createGame(canvas, palette, hooks) {
     }
     if (phase === "playing" && player) update(dt);
     else if (audio) audio.engine(0);
-    if (phase !== "menu" && renderer && player) {
-      renderer.render(scene, camera);
+    if (phase !== "menu" && renderer && player && ink) {
+      const stats = ink.render(scene, camera);
+      draws = stats.draws;
       hooks.onHud(hudState());
     }
   }
@@ -936,7 +959,7 @@ export function createGame(canvas, palette, hooks) {
   return {
     warmup() {
       ensureWorld();
-      renderer.render(scene, camera);
+      if (ink) ink.render(scene, camera);
     },
     start(card) {
       ensureWorld();
@@ -1002,6 +1025,8 @@ export function createGame(canvas, palette, hooks) {
         aim: player ? player.turretYaw : 0,
         living: livingRooks(),
         fps,
+        draws,
+        showFps,
         calls: renderer ? renderer.info.render.calls : 0,
         tris: renderer ? renderer.info.render.triangles : 0,
       };

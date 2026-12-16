@@ -14,6 +14,7 @@ Open the field card and draw your commander: name, face, skin, hair, cover, wool
 | Left click | Fire. The shell drops as it flies. Wait out the reload |
 | Right click | Hold for the sight glass |
 | Esc | Shut the hatch (pause) |
+| F | Show or hide the frame rate and draw calls |
 
 The front plate holds better than the sides. The engine deck is the thin end. Clear three waves.
 

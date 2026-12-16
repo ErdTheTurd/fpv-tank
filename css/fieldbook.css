@@ -176,13 +176,28 @@ body.zoomed #glass { display: block; }
 #callout.show { opacity: 1; }
 
 #reticle {
+  display: none;
   position: absolute;
   left: 50%;
-  top: 50%;
-  width: 150px;
-  height: 150px;
+  top: 48%;
+  width: 220px;
+  height: 220px;
   transform: translate(-50%, -50%);
   overflow: visible;
+}
+
+body.zoomed #reticle { display: block; }
+
+#fps {
+  position: absolute;
+  top: 78px;
+  left: 36px;
+  color: var(--paper);
+  background: var(--ink);
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  padding: 3px 6px;
+  transform: rotate(-2deg);
 }
 
 #reticle path, #reticle circle {

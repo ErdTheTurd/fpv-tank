@@ -64,7 +64,7 @@ export function createRenderer(canvas) {
     alpha: false,
     powerPreference: "high-performance",
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.setClearColor(FOG, 1);
@@ -310,11 +310,44 @@ export function addOutlined(parent, geometry, material, opts = {}) {
   if (opts.position) mesh.position.set(opts.position[0], opts.position[1], opts.position[2]);
   if (opts.rotation) mesh.rotation.set(opts.rotation[0], opts.rotation[1], opts.rotation[2]);
   parent.add(mesh);
-  mesh.add(new THREE.Mesh(geometry, outlineMaterial(opts.weight ?? 0.026)));
-  if (opts.edges !== false) {
-    mesh.add(new THREE.LineSegments(edgesFor(geometry, opts.threshold ?? 28), EDGE));
-  }
   return mesh;
+}
+
+/** Bake several parts that share a material into one geometry. */
+export function mergeParts(parts) {
+  const matrix = new THREE.Matrix4();
+  const quat = new THREE.Quaternion();
+  const pos = new THREE.Vector3();
+  const scale = new THREE.Vector3(1, 1, 1);
+  const euler = new THREE.Euler();
+  const chunks = [];
+  let count = 0;
+  for (const part of parts) {
+    const geo = part.geometry.index ? part.geometry.toNonIndexed() : part.geometry.clone();
+    euler.set(part.rotation?.[0] || 0, part.rotation?.[1] || 0, part.rotation?.[2] || 0);
+    quat.setFromEuler(euler);
+    pos.set(part.position?.[0] || 0, part.position?.[1] || 0, part.position?.[2] || 0);
+    matrix.compose(pos, quat, scale);
+    geo.applyMatrix4(matrix);
+    chunks.push(geo);
+    count += geo.attributes.position.count;
+  }
+  const positions = new Float32Array(count * 3);
+  const normals = new Float32Array(count * 3);
+  let offset = 0;
+  for (const geo of chunks) {
+    const p = geo.attributes.position;
+    const n = geo.attributes.normal;
+    for (let i = 0; i < p.count; i++) {
+      positions.set([p.getX(i), p.getY(i), p.getZ(i)], offset);
+      normals.set([n.getX(i), n.getY(i), n.getZ(i)], offset);
+      offset += 3;
+    }
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  return merged;
 }
 
 export function edgeMaterial() {
@@ -480,4 +513,291 @@ export function sunTexture() {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+/** Field drawing, generated once. Tiled in world space by the ground shader. */
+export function fieldTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 1024;
+  const g = canvas.getContext("2d");
+  g.fillStyle = "#5a6a38";
+  g.fillRect(0, 0, 1024, 1024);
+  g.strokeStyle = "#3e4228";
+  g.globalAlpha = 0.35;
+  g.lineWidth = 1;
+  for (let y = 4; y < 1024; y += 6) {
+    g.beginPath();
+    g.moveTo(0, y);
+    g.lineTo(1024, y + ((y / 6) % 3) - 1);
+    g.stroke();
+  }
+  g.strokeStyle = "#241e1a";
+  g.globalAlpha = 0.55;
+  g.lineWidth = 1.4;
+  for (let i = 0; i < 520; i++) {
+    const x = (i * 89) % 1024;
+    const y = (i * 47) % 1024;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + (i % 3) - 1, y - 7 - (i % 5));
+    g.moveTo(x + 3, y + 1);
+    g.lineTo(x + 4, y - 5 - (i % 3));
+    g.stroke();
+  }
+  g.globalAlpha = 0.4;
+  g.lineWidth = 5;
+  g.strokeStyle = "#3e4228";
+  for (const x0 of [430, 470]) {
+    g.beginPath();
+    g.moveTo(x0, 0);
+    for (let y = 0; y <= 1024; y += 32) g.lineTo(x0 + Math.sin(y * 0.02) * 14, y);
+    g.stroke();
+  }
+  g.strokeStyle = "#241e1a";
+  g.lineWidth = 2;
+  g.globalAlpha = 0.5;
+  for (const [x, y, r] of [[180, 260, 36], [740, 160, 24], [390, 780, 48], [880, 610, 30], [120, 820, 22]]) {
+    g.beginPath();
+    g.ellipse(x, y, r, r * 0.62, 0.3, 0, Math.PI * 2);
+    g.stroke();
+    g.beginPath();
+    g.ellipse(x + 2, y + 2, r * 0.4, r * 0.28, -0.2, 0, Math.PI * 2);
+    g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.LinearSRGBColorSpace;
+  return tex;
+}
+
+export function cloudTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 128;
+  const g = canvas.getContext("2d");
+  g.clearRect(0, 0, 256, 128);
+  g.strokeStyle = "#4c2f22";
+  g.fillStyle = "#f2e2c4";
+  g.lineWidth = 2;
+  const puffs = [[40, 70, 28, 16], [78, 62, 36, 20], [120, 68, 40, 18], [168, 60, 30, 16], [200, 72, 24, 14]];
+  for (const [x, y, rx, ry] of puffs) {
+    g.globalAlpha = 0.8;
+    g.beginPath();
+    g.ellipse(x, y, rx, ry, 0.1, 0, Math.PI * 2);
+    g.fill();
+    g.globalAlpha = 0.9;
+    g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function smokeTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 256;
+  const g = canvas.getContext("2d");
+  g.clearRect(0, 0, 128, 256);
+  g.strokeStyle = "#241e1a";
+  g.fillStyle = "#c3ad8d";
+  g.lineWidth = 2;
+  for (let i = 0; i < 7; i++) {
+    const y = 210 - i * 28;
+    const rx = 18 + i * 4;
+    g.globalAlpha = 0.28 + i * 0.04;
+    g.beginPath();
+    g.ellipse(64 + (i % 2 ? 6 : -4), y, rx, 16, 0.2, 0, Math.PI * 2);
+    g.fill();
+    g.globalAlpha = 0.65;
+    g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const GROUND_FRAG = `
+uniform sampler2D uMap;
+uniform vec3 uInk;
+uniform vec3 uFog;
+uniform float uFogNear;
+uniform float uFogFar;
+varying vec3 vN;
+varying vec3 vW;
+
+float stroke(float x, float w) {
+  return smoothstep(w, 0.0, abs(fract(x) - 0.5));
+}
+
+void main() {
+  vec3 N = normalize(vN);
+  vec3 paint = texture2D(uMap, vW.xz * 0.045).rgb;
+  paint = pow(max(paint, vec3(0.0)), vec3(2.2));
+  float slope = smoothstep(0.08, 0.55, 1.0 - clamp(N.y, 0.0, 1.0));
+  float h1 = stroke(vW.x * 1.1 + vW.z * 0.8, 0.06);
+  float h2 = stroke(vW.x * 0.4 - vW.z * 1.3, 0.07);
+  float pencil = h1 * (0.15 + slope) + h2 * slope;
+  vec3 col = mix(paint, uInk, clamp(pencil, 0.0, 0.85));
+  float dist = distance(vW, cameraPosition);
+  col = mix(col, uFog, smoothstep(uFogNear, uFogFar, dist));
+  gl_FragColor = vec4(col, 1.0);
+  #include <colorspace_fragment>
+}
+`;
+
+export function groundMaterial(map) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: map },
+      uInk: { value: INK },
+      uFog: { value: FOG },
+      uFogNear: { value: FOG_NEAR },
+      uFogFar: { value: FOG_FAR },
+    },
+    vertexShader: HATCH_VERT,
+    fragmentShader: GROUND_FRAG,
+  });
+}
+
+function paperTile() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 128;
+  const g = canvas.getContext("2d");
+  const img = g.createImageData(128, 128);
+  for (let i = 0; i < 128 * 128; i++) {
+    const n = 170 + ((i * 17) % 80);
+    img.data[i * 4] = n;
+    img.data[i * 4 + 1] = n;
+    img.data[i * 4 + 2] = n;
+    img.data[i * 4 + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+/** Color pass, half-res normal pass, one fullscreen ink composite. */
+export function createInkPass(renderer) {
+  const normalMat = new THREE.MeshNormalMaterial();
+  let colorRT = null;
+  let normalRT = null;
+  let bw = 0;
+  let bh = 0;
+  const jitter = { value: new THREE.Vector2(0.2, -0.15) };
+  let boilFrame = -1;
+  const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const quadMat = new THREE.ShaderMaterial({
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      tColor: { value: null },
+      tNormal: { value: null },
+      tDepth: { value: null },
+      uRes: { value: new THREE.Vector2(1, 1) },
+      uNear: { value: 0.05 },
+      uFar: { value: 280 },
+      uJitter: jitter,
+      uInk: { value: new THREE.Color("#241e1a") },
+      uGrain: { value: paperTile() },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0.0, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D tColor;
+      uniform sampler2D tNormal;
+      uniform sampler2D tDepth;
+      uniform sampler2D uGrain;
+      uniform vec2 uRes;
+      uniform vec2 uJitter;
+      uniform float uNear;
+      uniform float uFar;
+      uniform vec3 uInk;
+      varying vec2 vUv;
+
+      float viewZ(float d) {
+        float z = d * 2.0 - 1.0;
+        return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear));
+      }
+
+      void main() {
+        vec2 texel = (1.0 / uRes) * (1.15 + uJitter);
+        vec3 col = texture2D(tColor, vUv).rgb;
+        float z0 = viewZ(texture2D(tDepth, vUv).r);
+        float zx = viewZ(texture2D(tDepth, vUv + vec2(texel.x, 0.0)).r);
+        float zy = viewZ(texture2D(tDepth, vUv + vec2(0.0, texel.y)).r);
+        float depthEdge = max(abs(z0 - zx), abs(z0 - zy)) / max(abs(z0), 1.0);
+        vec3 n0 = texture2D(tNormal, vUv).rgb;
+        vec3 nx = texture2D(tNormal, vUv + vec2(texel.x, 0.0)).rgb;
+        vec3 ny = texture2D(tNormal, vUv + vec2(0.0, texel.y)).rgb;
+        float normalEdge = max(distance(n0, nx), distance(n0, ny));
+        float edge = max(smoothstep(0.012, 0.055, depthEdge), smoothstep(0.1, 0.36, normalEdge));
+        float fade = smoothstep(26.0, 105.0, abs(z0));
+        edge *= 1.0 - fade * 0.75;
+        float grain = texture2D(uGrain, gl_FragCoord.xy / 180.0).r;
+        col *= 0.9 + grain * 0.14;
+        col = mix(col, uInk, clamp(edge, 0.0, 1.0) * 0.9);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), quadMat);
+  const quadScene = new THREE.Scene();
+  quadScene.add(quad);
+
+  function resize() {
+    const w = renderer.domElement.width;
+    const h = renderer.domElement.height;
+    if (!w || !h || (w === bw && h === bh && colorRT)) return;
+    bw = w;
+    bh = h;
+    if (colorRT) colorRT.dispose();
+    if (normalRT) normalRT.dispose();
+    const depthTexture = new THREE.DepthTexture(w, h);
+    colorRT = new THREE.WebGLRenderTarget(w, h, { depthTexture });
+    normalRT = new THREE.WebGLRenderTarget(Math.max(1, w >> 1), Math.max(1, h >> 1));
+    quadMat.uniforms.tColor.value = colorRT.texture;
+    quadMat.uniforms.tNormal.value = normalRT.texture;
+    quadMat.uniforms.tDepth.value = depthTexture;
+    quadMat.uniforms.uRes.value.set(w, h);
+  }
+
+  return {
+    render(scene, camera) {
+      resize();
+      const frame = Math.floor((REDUCE ? 0 : TIME.value) * 8);
+      if (frame !== boilFrame) {
+        boilFrame = frame;
+        const a = Math.sin(frame * 12.9898) * 43758.5453;
+        const b = Math.sin(frame * 78.233) * 24634.6;
+        jitter.value.set((a - Math.floor(a)) * 1.4 - 0.2, (b - Math.floor(b)) * 1.4 - 0.2);
+      }
+      quadMat.uniforms.uNear.value = camera.near;
+      quadMat.uniforms.uFar.value = camera.far;
+      renderer.setRenderTarget(colorRT);
+      renderer.render(scene, camera);
+      const draws = renderer.info.render.calls;
+      const tris = renderer.info.render.triangles;
+      const mask = camera.layers.mask;
+      camera.layers.set(0);
+      scene.overrideMaterial = normalMat;
+      renderer.setRenderTarget(normalRT);
+      renderer.render(scene, camera);
+      scene.overrideMaterial = null;
+      camera.layers.mask = mask;
+      renderer.setRenderTarget(null);
+      renderer.render(quadScene, quadCam);
+      return { draws, tris };
+    },
+  };
 }
