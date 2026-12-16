@@ -1,0 +1,530 @@
+/* One palette. The rest of the game reads these variables. */
+:root {
+  --paper: #f3e6c8;
+  --paper-deep: #e4d2ae;
+  --desk: #d3c09a;
+  --ink: #2a2420;
+  --ink-soft: #4a4036;
+  --pencil: #746454;
+  --olive: #5c6b3a;
+  --olive-deep: #3d4a27;
+  --khaki: #b7a56e;
+  --rust: #8c4a32;
+  --accent: #a33b32;
+  --charcoal: #2c2824;
+  --metal: #5c564c;
+  --soil: #8a7048;
+  --grass: #667244;
+  --sky: #e7d6b2;
+  --fog: #dcc8a4;
+  --skin-paper: #f0d2b0;
+  --skin-warm: #e0b48a;
+  --skin-bronze: #c48858;
+  --skin-deep: #8d5a3c;
+  --skin-umber: #5c3a2a;
+  --hair-ink: #241f1c;
+  --hair-brown: #5c4030;
+  --hair-rust: #8c4a32;
+  --hair-straw: #c4a15a;
+  --hair-ash: #8a8478;
+  --tape: #cbb98a;
+  --beret: #7a3e36;
+}
+
+@font-face {
+  font-family: "Patrick Hand";
+  src: url("../fonts/PatrickHand-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Allerta Stencil";
+  src: url("../fonts/AllertaStencil-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+* { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--desk);
+  color: var(--ink);
+}
+
+body {
+  font-family: "Patrick Hand", cursive;
+  font-size: 22px;
+  line-height: 1.2;
+  overflow: hidden;
+}
+
+button, input { font: inherit; color: inherit; }
+
+button { cursor: pointer; }
+
+button:focus-visible, input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+#view {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 1;
+  background: var(--sky);
+  touch-action: none;
+}
+
+#view.back { visibility: hidden; }
+
+#hatch-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+#hatch-layer svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#glass {
+  position: absolute;
+  inset: 0;
+  display: none;
+}
+
+body.zoomed #glass { display: block; }
+
+#hud {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+#hud[hidden], #hatch-layer[hidden], #screen[hidden] { display: none !important; }
+
+#map {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  width: 132px;
+  height: 132px;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 rgba(42, 36, 32, 0.35);
+}
+
+#wave-line {
+  position: absolute;
+  top: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: "Allerta Stencil", sans-serif;
+  letter-spacing: 0.14em;
+  font-size: 20px;
+  color: var(--paper);
+  -webkit-text-stroke: 0;
+  text-shadow:
+    1px 1px 0 var(--ink),
+    -1px 0 0 var(--ink),
+    0 -1px 0 var(--ink);
+}
+
+#banner {
+  position: absolute;
+  top: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: "Allerta Stencil", sans-serif;
+  font-size: 64px;
+  letter-spacing: 0.16em;
+  color: var(--ink);
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  padding: 4px 18px 2px;
+  box-shadow: 4px 4px 0 var(--ink);
+  opacity: 0;
+}
+
+#banner.show { opacity: 1; }
+
+#callout {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  transform: translate(-50%, -28px);
+  min-height: 1.2em;
+  font-family: "Allerta Stencil", sans-serif;
+  letter-spacing: 0.08em;
+  font-size: 18px;
+  color: var(--accent);
+  background: rgba(243, 230, 200, 0.88);
+  border: 1.5px solid var(--ink);
+  padding: 2px 8px 1px;
+  opacity: 0;
+}
+
+#callout.show { opacity: 1; }
+
+#reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 150px;
+  height: 150px;
+  transform: translate(-50%, -50%);
+  overflow: visible;
+}
+
+#reticle path, #reticle circle {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#reticle .soft { stroke: var(--paper); stroke-width: 4.5; }
+#reticle .reload { stroke: var(--accent); stroke-width: 2.5; display: none; }
+body.reloading #reticle .reload { display: block; }
+#reticle .glass-marks { display: none; }
+body.zoomed #reticle .glass-marks { display: block; }
+
+#hint {
+  position: absolute;
+  bottom: 13%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--paper);
+  border: 1.5px solid var(--ink);
+  padding: 3px 12px 2px;
+  font-size: 20px;
+  white-space: nowrap;
+}
+
+#pings { position: absolute; inset: 0; }
+
+.ping {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-bottom: 16px solid var(--accent);
+  margin-left: -7px;
+  margin-top: -8px;
+}
+
+.portrait-card {
+  position: absolute;
+  left: 22px;
+  bottom: 18px;
+  width: 112px;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  padding: 4px 4px 6px;
+  box-shadow: 3px 3px 0 rgba(42, 36, 32, 0.35);
+}
+
+.portrait-card svg { width: 100%; height: auto; display: block; }
+
+.portrait-card .sig {
+  font-size: 16px;
+  text-align: center;
+  line-height: 1;
+  padding-top: 2px;
+}
+
+.hull-panel, .rack-panel {
+  position: absolute;
+  bottom: 28px;
+  color: var(--paper);
+  text-shadow: 1px 1px 0 var(--ink), -1px 0 0 var(--ink);
+}
+
+.hull-panel { left: 150px; width: 260px; }
+.rack-panel { right: 28px; text-align: right; min-width: 140px; }
+
+.k {
+  font-family: "Allerta Stencil", sans-serif;
+  letter-spacing: 0.12em;
+  font-size: 13px;
+  display: block;
+  margin-bottom: 3px;
+}
+
+.meter {
+  height: 16px;
+  width: 220px;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  box-shadow: 2px 2px 0 rgba(42, 36, 32, 0.4);
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--olive);
+}
+
+.meter.low > span { background: var(--accent); }
+
+.hull-num, .rack-num {
+  font-family: "Allerta Stencil", sans-serif;
+  font-size: 28px;
+  letter-spacing: 0.06em;
+  margin-top: 4px;
+}
+
+#splat {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 4;
+  pointer-events: none;
+}
+
+#screen {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  overflow: auto;
+  padding: 16px 16px 20px;
+}
+
+#screen.dim {
+  background: rgba(42, 36, 32, 0.38);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.sheet {
+  width: min(1080px, 100%);
+  margin: 0 auto;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  box-shadow: 8px 9px 0 rgba(42, 36, 32, 0.18);
+  padding: 16px 22px 14px;
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  gap: 14px 24px;
+  position: relative;
+}
+
+.sheet h1 {
+  font-family: "Allerta Stencil", sans-serif;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  font-size: 46px;
+  margin: 0;
+  line-height: 0.9;
+}
+
+.kicker, .where, .fine {
+  margin: 0;
+}
+
+.kicker {
+  font-family: "Allerta Stencil", sans-serif;
+  letter-spacing: 0.18em;
+  font-size: 13px;
+}
+
+.where { font-size: 24px; color: var(--ink-soft); margin-top: 4px; }
+
+.head { grid-column: 1 / -1; }
+
+.plate {
+  background: var(--paper-deep);
+  border: 2px solid var(--ink);
+  padding: 8px 8px 10px;
+  position: relative;
+}
+
+.tape {
+  position: absolute;
+  width: 64px;
+  height: 16px;
+  background: var(--tape);
+  border: 1px solid rgba(42, 36, 32, 0.45);
+  opacity: 0.85;
+}
+
+.tape.a { top: -8px; left: 24px; transform: rotate(-3deg); }
+.tape.b { top: -6px; right: 18px; transform: rotate(2.5deg); }
+
+.plate svg { width: 100%; height: auto; display: block; background: var(--paper); }
+
+.sig-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.sig-row strong {
+  font-size: 28px;
+  font-weight: 400;
+}
+
+.sig-row span {
+  font-family: "Allerta Stencil", sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+}
+
+.mount-label {
+  margin: 10px 0 4px;
+  font-family: "Allerta Stencil", sans-serif;
+  letter-spacing: 0.14em;
+  font-size: 13px;
+}
+
+.fields { display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
+
+.row { display: grid; grid-template-columns: 92px 1fr; gap: 8px; align-items: start; }
+
+.row .lbl {
+  font-family: "Allerta Stencil", sans-serif;
+  letter-spacing: 0.08em;
+  font-size: 13px;
+  padding-top: 6px;
+}
+
+.choices { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+
+.choice {
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 1px 8px 0;
+  font-size: 20px;
+}
+
+.choice[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--paper-deep);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+input[type="text"] {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid var(--ink);
+  border-radius: 0;
+  width: min(100%, 420px);
+  font-size: 30px;
+  padding: 0 2px 1px;
+}
+
+input[type="range"] {
+  width: min(280px, 100%);
+  accent-color: var(--olive);
+}
+
+.sens-read {
+  font-family: "Allerta Stencil", sans-serif;
+  letter-spacing: 0.08em;
+  font-size: 13px;
+  margin-left: 8px;
+}
+
+.foot {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 18px;
+  border-top: 1px solid rgba(42, 36, 32, 0.35);
+  padding-top: 12px;
+}
+
+.controls-note {
+  margin: 0;
+  max-width: 560px;
+  font-size: 20px;
+  color: var(--ink-soft);
+}
+
+button.go, button.alt {
+  font-family: "Allerta Stencil", sans-serif;
+  letter-spacing: 0.1em;
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  padding: 8px 16px 6px;
+}
+
+button.go {
+  background: var(--olive);
+  color: var(--paper);
+  font-size: 26px;
+}
+
+button.alt {
+  background: var(--paper);
+  font-size: 16px;
+  margin-right: 8px;
+}
+
+button.go:hover, button.alt:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0 var(--ink);
+}
+
+.card {
+  width: min(560px, 100%);
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  box-shadow: 8px 8px 0 rgba(42, 36, 32, 0.25);
+  padding: 22px 24px 18px;
+}
+
+.card h2 {
+  font-family: "Allerta Stencil", sans-serif;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  font-size: 42px;
+  margin: 0 0 6px;
+}
+
+.card p { margin: 0 0 8px; font-size: 24px; }
+
+.card .actions { margin-top: 14px; }
+
+#grain {
+  position: fixed;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  opacity: 0.28;
+  mix-blend-mode: multiply;
+  background-repeat: repeat;
+}
+
+body.hit-shake #hatch-layer { transform: translate(1px, -1px); }
+
+@media (max-width: 900px) {
+  .sheet { grid-template-columns: 1fr; }
+  .row { grid-template-columns: 1fr; gap: 2px; }
+  body { overflow: auto; }
+  #screen { overflow: auto; }
+}

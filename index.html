@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FPV Tank — Red Acre</title>
+  <link rel="icon" href="favicon.svg">
+  <link rel="stylesheet" href="css/fieldbook.css">
+</head>
+<body>
+  <canvas id="view" class="back"></canvas>
+  <div id="hatch-layer" hidden>
+    <svg viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+      <path fill="var(--charcoal)" fill-rule="evenodd" d="M0 0 H1600 V900 H0 Z M96 86 C180 64 520 92 820 70 C1140 48 1420 78 1508 104 C1532 160 1524 420 1516 640 C1506 760 1460 812 1280 828 C980 850 520 836 240 824 C120 814 78 760 70 620 C58 420 74 180 96 86 Z"/>
+      <path fill="none" stroke="var(--pencil)" stroke-width="5" d="M110 100 C240 78 560 104 840 84 C1160 62 1400 96 1488 124 C1508 200 1500 460 1490 660 C1478 760 1400 800 1240 812 C900 830 480 816 250 804 C140 792 96 740 90 600 C80 400 92 180 110 100 Z"/>
+      <g fill="none" stroke="var(--pencil)" stroke-width="3" opacity="0.7">
+        <path d="M24 40 H120 M18 80 H70 M1480 36 H1570 M1520 70 H1580"/>
+        <path d="M30 820 H140 M40 860 H90 M1460 840 H1572 M1500 870 H1584"/>
+        <path d="M36 200 V280 M28 480 V560 M1568 220 V310 M1576 500 V590"/>
+      </g>
+      <g fill="var(--khaki)" stroke="var(--ink)" stroke-width="3">
+        <circle cx="150" cy="120" r="11"/>
+        <circle cx="1460" cy="128" r="11"/>
+        <circle cx="168" cy="760" r="10"/>
+        <circle cx="1444" cy="748" r="10"/>
+        <circle cx="80" cy="420" r="9"/>
+        <circle cx="1528" cy="430" r="9"/>
+      </g>
+    </svg>
+    <svg id="glass" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+      <path fill="rgba(36,31,28,0.55)" fill-rule="evenodd" d="M0 0 H1600 V900 H0 Z M800 450 m-290 0 a290 240 0 1 0 580 0 a290 240 0 1 0 -580 0"/>
+    </svg>
+  </div>
+  <div id="hud" hidden>
+    <canvas id="map" width="180" height="180"></canvas>
+    <div id="wave-line">WAVE I   TALLY 0</div>
+    <div id="banner"></div>
+    <div id="callout"></div>
+    <svg id="reticle" viewBox="-50 -50 100 100" aria-hidden="true">
+      <path class="soft" d="M-34 -16 H-16 M-34 16 H-16 M16 -16 H34 M16 16 H34 M-16 -34 V-16 M16 -34 V-16 M-16 16 V34 M16 16 V34"/>
+      <path d="M-32 -14 H-15 M-32 15 H-15 M15 -14 H32 M15 15 H32 M-15 -32 V-15 M15 -32 V-15 M-15 15 V32 M15 15 V32 M-2.2 0 H2.2 M0 -2.2 V2.2"/>
+      <circle id="reload-ring" class="reload" cx="0" cy="0" r="26" stroke-dasharray="163" stroke-dashoffset="163"/>
+      <g class="glass-marks">
+        <circle cx="0" cy="0" r="18"/>
+        <path d="M0 -42 V-24 M0 24 V42 M-42 0 H-24 M24 0 H42 M-7 -30 H7 M-7 30 H7"/>
+      </g>
+    </svg>
+    <div id="hint">W S drive · A D hull · mouse the gun · click to fire · right mouse for the glass</div>
+    <div id="pings"></div>
+    <div class="portrait-card">
+      <div id="hud-fig"></div>
+      <div class="sig" id="hud-sig"></div>
+    </div>
+    <div class="hull-panel">
+      <span class="k">Hull</span>
+      <div class="meter" id="hull-meter"><span id="hull-fill"></span></div>
+      <div class="hull-num" id="hull-num">100</div>
+    </div>
+    <div class="rack-panel" id="rack-panel">
+      <span class="k">Rack</span>
+      <div class="rack-num" id="rack-num">18</div>
+    </div>
+  </div>
+  <canvas id="splat"></canvas>
+  <div id="screen">
+    <div class="sheet" id="creator">
+      <header class="head">
+        <p class="kicker">Field notes</p>
+        <h1>FPV TANK</h1>
+        <p class="where">Red Acre, late light</p>
+      </header>
+      <div>
+        <div class="plate">
+          <i class="tape a"></i>
+          <i class="tape b"></i>
+          <div id="plate-fig"></div>
+          <div class="sig-row">
+            <strong id="plate-name">Marlow</strong>
+            <span>Commander</span>
+          </div>
+          <div class="mount-label">Mount — Cudgel</div>
+          <div id="plate-tank"></div>
+        </div>
+      </div>
+      <div>
+        <div class="row">
+          <div class="lbl">Name</div>
+          <input id="name" type="text" maxlength="18" autocomplete="off" spellcheck="false" aria-label="Commander name">
+        </div>
+        <div class="fields" id="fields"></div>
+        <div class="row">
+          <div class="lbl">Sight</div>
+          <div>
+            <input id="sens" type="range" min="60" max="400" value="155" aria-label="Mouse sensitivity">
+            <span class="sens-read" id="sens-read">1.00×</span>
+          </div>
+        </div>
+        <div class="row">
+          <div class="lbl">Sound</div>
+          <div>
+            <button id="sound" class="choice" type="button" aria-pressed="true">On</button>
+          </div>
+        </div>
+      </div>
+      <footer class="foot">
+        <p class="controls-note">W and S drive. A and D swing the hull. The mouse lays the gun, separate from the tracks. Left click fires. Right click brings up the glass. Esc shuts the hatch.</p>
+        <button id="roll" class="go" type="button">Roll out</button>
+      </footer>
+    </div>
+    <div id="overlay" hidden></div>
+  </div>
+  <div id="grain"></div>
+  <noscript>FPV Tank needs JavaScript.</noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
