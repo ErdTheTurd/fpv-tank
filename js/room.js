@@ -76,18 +76,29 @@ export function cardWire(card) {
   return out;
 }
 
-export function clampDamage(value) {
+function asNumber(value) {
+  if (value !== null && typeof value === "object") return NaN;
   const n = Number(value);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+export function clampDamage(value) {
+  const n = asNumber(value);
   if (!Number.isFinite(n)) return 0;
   return Math.max(0, Math.min(64, Math.round(n)));
 }
 
 export function finite(value, min, max, fallback) {
-  const n = Number(value);
+  const n = asNumber(value);
   if (!Number.isFinite(n)) return fallback;
   if (n < min) return min;
   if (n > max) return max;
   return n;
+}
+
+export function asInt(value) {
+  const n = asNumber(value);
+  return Number.isFinite(n) ? n | 0 : 0;
 }
 
 function hashId(id) {

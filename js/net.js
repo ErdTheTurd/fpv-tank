@@ -14,6 +14,7 @@ export function createNet(handlers) {
   let epoch = 0;
   let live = false;
   let selfId = "";
+  let teardown = Promise.resolve();
 
   function supabase() {
     if (!client) {
@@ -83,6 +84,7 @@ export function createNet(handlers) {
     const body = cardWire(card);
     await new Promise((resolve, reject) => {
       let settled = false;
+      let opened = false;
       const timer = setTimeout(() => {
         if (settled || token !== epoch) return;
         settled = true;
@@ -91,14 +93,29 @@ export function createNet(handlers) {
       next.subscribe((status) => {
         if (token !== epoch) return;
         if (status === "SUBSCRIBED") {
-          live = true;
-          next.track(body).then(() => {
+          next.track(body).then((result) => {
             if (token !== epoch) return;
+            if (result !== "ok") {
+              live = false;
+              if (!settled) {
+                settled = true;
+                clearTimeout(timer);
+                reject(new Error(typeof result === "string" ? result : "track"));
+              } else if (opened) {
+                handlers.onStatus("down");
+              }
+              return;
+            }
             if (!settled) {
+              live = true;
               settled = true;
+              opened = true;
               clearTimeout(timer);
               handlers.onStatus("live");
               resolve();
+            } else if (opened) {
+              live = true;
+              handlers.onStatus("live");
             }
           }).catch((err) => {
             live = false;
@@ -163,22 +180,26 @@ export function createNet(handlers) {
   }
 
   async function leave() {
-    epoch += 1;
-    live = false;
-    selfId = "";
-    const current = channel;
-    channel = null;
-    if (!current) return;
-    try {
-      await current.untrack();
-    } catch {
-      /* already gone */
-    }
-    try {
-      if (client) await client.removeChannel(current);
-    } catch {
-      /* already gone */
-    }
+    const run = teardown.catch(() => {}).then(async () => {
+      epoch += 1;
+      live = false;
+      selfId = "";
+      const current = channel;
+      channel = null;
+      if (!current) return;
+      try {
+        await current.untrack();
+      } catch {
+        /* already gone */
+      }
+      try {
+        if (client) await client.removeChannel(current);
+      } catch {
+        /* already gone */
+      }
+    });
+    teardown = run.catch(() => {});
+    return run;
   }
 
   return { join, leave, sendPose, sendEvt };

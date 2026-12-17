@@ -14,6 +14,7 @@ import { CAMO, UNIFORM } from "./palette.js";
 import {
   INTERP_DELAY_MS,
   POSE_DT,
+  asInt,
   cardWire,
   clampDamage,
   createPoseBuffer,
@@ -439,6 +440,17 @@ export function createGame(canvas, palette, hooks) {
     if (mp && hooks.onEvt) hooks.onEvt(evt);
   }
 
+  function boomShell(shell, point) {
+    if (!mp || !shell || shell.owner !== "player" || shell.visual) return;
+    emitEvt({
+      k: "boom",
+      shell: shell.shellId,
+      x: round2(point.x),
+      y: round2(point.y),
+      z: round2(point.z),
+    });
+  }
+
   function placeShell(shell) {
     shell.group.position.set(shell.pos.x, shell.pos.y, shell.pos.z);
     const speed2 = shell.vel.x * shell.vel.x + shell.vel.y * shell.vel.y + shell.vel.z * shell.vel.z;
@@ -463,7 +475,8 @@ export function createGame(canvas, palette, hooks) {
   }
 
   function sendPose(dt) {
-    if (!mp || phase !== "playing" || !hooks.onPose || !player) return;
+    if (!mp || !hooks.onPose || !player) return;
+    if (phase !== "playing" && phase !== "paused") return;
     poseAcc += dt;
     if (poseAcc < POSE_DT) return;
     poseAcc = Math.min(POSE_DT, poseAcc - POSE_DT);
@@ -605,6 +618,10 @@ export function createGame(canvas, palette, hooks) {
     if (!remote) return;
     scene.remove(remote.root);
     disposeMats(remote.mats);
+    remote.root.traverse((obj) => {
+      if (obj.isInstancedMesh) obj.dispose();
+      else if (obj.isMesh && obj.geometry) obj.geometry.dispose();
+    });
     if (remote.plate) {
       remote.plate.map.dispose();
       remote.plate.mat.dispose();
@@ -643,7 +660,7 @@ export function createGame(canvas, palette, hooks) {
   }
 
   function applyPose(remote, msg) {
-    const n = msg.n | 0;
+    const n = asInt(msg.n);
     if (n && remote.n && n < remote.n) return;
     const x = finite(msg.x, -80, 80, remote.x);
     const z = finite(msg.z, -80, 80, remote.z);
@@ -771,16 +788,17 @@ export function createGame(canvas, palette, hooks) {
         group: makeShellGroup(evt.id),
         whistled: false,
         visual: true,
-        shellId: evt.shell | 0,
+        shellId: asInt(evt.shell),
         from: evt.id,
       });
       return;
     }
     if (evt.k === "boom" || evt.k === "hit") {
-      dropVisual(evt.id, evt.shell | 0);
-      if (Number.isFinite(Number(evt.x))) {
+      dropVisual(evt.id, asInt(evt.shell));
+      const puffX = finite(evt.x, -120, 120, null);
+      if (puffX != null) {
         spawnPuff({
-          x: finite(evt.x, -120, 120, 0),
+          x: puffX,
           y: finite(evt.y, -5, 40, 1),
           z: finite(evt.z, -120, 120, 0),
         }, evt.k === "hit" ? 1.6 : 1.15);
@@ -794,7 +812,7 @@ export function createGame(canvas, palette, hooks) {
     }
     if (evt.k === "down") {
       const remote = remotes.get(evt.id);
-      const life = evt.n | 0;
+      const life = asInt(evt.n);
       if (!remote) return;
       if (life && remote.n && life < remote.n) return;
       killRemoteVisual(remote);
@@ -811,7 +829,7 @@ export function createGame(canvas, palette, hooks) {
     if (evt.k === "up") {
       const remote = remotes.get(evt.id);
       if (!remote) return;
-      const life = evt.n | 0;
+      const life = asInt(evt.n);
       if (life && remote.n && life < remote.n) return;
       if (life) remote.n = life;
       const x = finite(evt.x, -80, 80, remote.x);
@@ -1241,11 +1259,13 @@ export function createGame(canvas, palette, hooks) {
     if (hit.kind !== "tank") {
       spawnDecal(point);
       audio.boom();
+      boomShell(shell, point);
       return;
     }
     const tank = hit.ref;
     if (tank.hp <= 0) {
       spawnDecal(point);
+      boomShell(shell, point);
       return;
     }
     const armor = armorFactor(hullForward(tank.yaw), shell.vel);
@@ -1389,15 +1409,7 @@ export function createGame(canvas, palette, hooks) {
       const hit = queryHit(prev, shell.pos, shell.owner);
       if (hit || shell.life <= 0) {
         if (hit) resolveHit(hit, shell, prev);
-        else if (mp && shell.owner === "player") {
-          emitEvt({
-            k: "boom",
-            shell: shell.shellId,
-            x: round2(shell.pos.x),
-            y: round2(shell.pos.y),
-            z: round2(shell.pos.z),
-          });
-        }
+        else boomShell(shell, shell.pos);
         scene.remove(shell.group);
         shells.splice(i, 1);
         continue;
@@ -1443,10 +1455,9 @@ export function createGame(canvas, palette, hooks) {
     const jy = frac(Math.sin(step * 78.233) * 24634.6345);
     const kickAmt = shake * shake;
     camera.position.set((jx - 0.5) * kickAmt * 0.055, (jy - 0.5) * kickAmt * 0.04, 0);
-    if (phase === "playing") {
-      audio.engine(Math.min(1, Math.abs(player.speed) / 9));
-      sendPose(dt);
-    } else audio.engine(0);
+    if (phase === "playing") audio.engine(Math.min(1, Math.abs(player.speed) / 9));
+    else audio.engine(0);
+    if (phase === "playing" || (mp && phase === "paused")) sendPose(dt);
     if (motion) {
       const t = performance.now() / 1000;
       motion.clouds.position.x = Math.sin(t * 0.04) * 6;

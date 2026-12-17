@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   CHANNEL_PREFIX,
   EXTRAP_MS,
+  asInt,
   channelTopic,
   clampDamage,
   cleanRoomInput,
@@ -44,6 +45,11 @@ assert.equal(clampDamage(-3), 0);
 assert.equal(clampDamage("nope"), 0);
 assert.equal(finite("x", 0, 1, 0.2), 0.2);
 assert.equal(finite(4, 0, 1, 0), 1);
+const badNumber = { toString: null, valueOf: null };
+assert.equal(finite(badNumber, 0, 1, 0.2), 0.2);
+assert.equal(asInt(badNumber), 0);
+assert.equal(clampDamage(badNumber), 0);
+assert.equal(asInt(3.9), 3);
 
 const a = pickSpawn("alpha", []);
 const b = pickSpawn("alpha", []);
