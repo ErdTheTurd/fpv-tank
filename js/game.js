@@ -9,12 +9,25 @@ import {
   segmentHitSphere,
   segmentHitsDisk,
 } from "./combat.js";
-import { hullForward, hullRight } from "./math.js";
-import { CAMO } from "./palette.js";
+import { hullForward, hullRight, wrapAngle } from "./math.js";
+import { CAMO, UNIFORM } from "./palette.js";
+import {
+  INTERP_DELAY_MS,
+  POSE_DT,
+  cardWire,
+  clampDamage,
+  createPoseBuffer,
+  finite,
+  pickSpawn,
+  pushPose,
+  readPose,
+  resetPoseBuffer,
+} from "./room.js";
 import {
   addOutlined,
   blotchTexture,
   chalkTexture,
+  callsignTexture,
   createInkPass,
   createRenderer,
   initSketch,
@@ -78,6 +91,25 @@ export function createGame(canvas, palette, hooks) {
   const enemies = [];
   const shells = [];
   const pings = [];
+  const remotes = new Map();
+  const names = new Map();
+  const pendingPoses = new Map();
+  const earlyEvt = [];
+  const seenHits = [];
+  const liveIds = [];
+  const dropIds = [];
+  const occupiedScratch = [];
+  const poseOut = { x: 0, z: 0, yaw: 0, turret: 0, pitch: 0, speed: 0 };
+  const poseScratch = { id: "", n: 1, x: 0, z: 0, w: 0, t: 0, p: 0, s: 0, h: 100, g: 0 };
+  let wantedRoster = [];
+  let mp = false;
+  let selfId = "";
+  let roomCode = "";
+  let lifeN = 1;
+  let safeT = 0;
+  let respawnT = 0;
+  let shellSeq = 1;
+  let poseAcc = 0;
   const keys = new Set();
   let puffPool = [];
   let decals = [];
@@ -175,6 +207,10 @@ export function createGame(canvas, palette, hooks) {
 
   function onKeyDown(event) {
     if (typing(event)) return;
+    if (event.code === "Escape" && !event.repeat) {
+      shutHatch();
+      return;
+    }
     if (event.code === "KeyF" && !event.repeat) showFps = !showFps;
     keys.add(event.code);
   }
@@ -223,19 +259,26 @@ export function createGame(canvas, palette, hooks) {
     if (event.button === 2) zoomHold = false;
   }
 
+  function shutHatch() {
+    if (phase !== "playing") return;
+    phase = "paused";
+    zoomHold = false;
+    lookDx = 0;
+    lookDy = 0;
+    if (audio) audio.engine(0);
+    hooks.onPhase("paused", summary());
+    if (document.pointerLockElement) {
+      suppressLock = true;
+      document.exitPointerLock();
+    }
+  }
+
   function onLock() {
     if (suppressLock) {
       suppressLock = false;
       return;
     }
-    if (document.pointerLockElement !== canvas && phase === "playing") {
-      phase = "paused";
-      zoomHold = false;
-      lookDx = 0;
-      lookDy = 0;
-      audio.engine(0);
-      hooks.onPhase("paused", summary());
-    }
+    if (document.pointerLockElement !== canvas && phase === "playing") shutHatch();
   }
 
   function chalkFor(n) {
@@ -384,16 +427,277 @@ export function createGame(canvas, palette, hooks) {
     spots.forEach((spot, index) => spawnRook(spot, index + 1));
   }
 
-  function resetMatch() {
-    clearEnemies();
-    clearShells();
-    score = 0;
-    wave = 1;
-    idSeq = 1;
-    player.x = 0;
-    player.z = 10;
-    player.yaw = 0;
-    player.turretYaw = 0;
+  function round2(n) {
+    return Math.round(n * 100) / 100;
+  }
+
+  function round3(n) {
+    return Math.round(n * 1000) / 1000;
+  }
+
+  function emitEvt(evt) {
+    if (mp && hooks.onEvt) hooks.onEvt(evt);
+  }
+
+  function placeShell(shell) {
+    shell.group.position.set(shell.pos.x, shell.pos.y, shell.pos.z);
+    const speed2 = shell.vel.x * shell.vel.x + shell.vel.y * shell.vel.y + shell.vel.z * shell.vel.z;
+    if (speed2 > 1) {
+      shell.group.lookAt(
+        shell.pos.x + shell.vel.x,
+        shell.pos.y + shell.vel.y,
+        shell.pos.z + shell.vel.z,
+      );
+    }
+  }
+
+  function whistleShell(shell) {
+    if (shell.owner === "player" || shell.whistled || !player || player.hp <= 0) return;
+    const dx = shell.pos.x - player.x;
+    const dz = shell.pos.z - player.z;
+    const dy = shell.pos.y - (heightAt(player.x, player.z) + 1.4);
+    if (dx * dx + dz * dz < 14 && Math.abs(dy) < 2.2) {
+      shell.whistled = true;
+      audio.whistle();
+    }
+  }
+
+  function sendPose(dt) {
+    if (!mp || phase !== "playing" || !hooks.onPose || !player) return;
+    poseAcc += dt;
+    if (poseAcc < POSE_DT) return;
+    poseAcc = Math.min(POSE_DT, poseAcc - POSE_DT);
+    const pose = poseScratch;
+    pose.id = selfId;
+    pose.n = lifeN;
+    pose.x = round2(player.x);
+    pose.z = round2(player.z);
+    pose.w = round3(wrapAngle(player.yaw));
+    pose.t = round3(wrapAngle(player.turretYaw));
+    pose.p = round3(player.gunPitch);
+    pose.s = round2(player.speed);
+    pose.h = Math.max(0, Math.round(player.hp));
+    pose.g = safeT > 0 ? 1 : 0;
+    hooks.onPose(pose);
+  }
+
+  function stepRemotes(dt) {
+    const renderAt = performance.now() - INTERP_DELAY_MS;
+    for (const remote of remotes.values()) {
+      if (readPose(remote.buf, renderAt, poseOut)) {
+        const dx = poseOut.x - remote.x;
+        const dz = poseOut.z - remote.z;
+        if (remote.alive) remote.dist += Math.hypot(dx, dz);
+        remote.x = poseOut.x;
+        remote.z = poseOut.z;
+        remote.yaw = poseOut.yaw;
+        remote.turretYaw = poseOut.turret;
+        remote.gunPitch = poseOut.pitch;
+        remote.speed = poseOut.speed;
+      }
+      remote.flash.value = Math.max(0, remote.flash.value - dt * 3.2);
+    }
+  }
+
+  function openGround(x, z) {
+    let px = x;
+    let pz = z;
+    for (let n = 0; n < 6; n++) {
+      let blocked = false;
+      for (let i = 0; i < obstacles.length; i++) {
+        const item = obstacles[i];
+        if (!item.blocksMove) continue;
+        const dx = item.x - px;
+        const dz = item.z - pz;
+        if (dx * dx + dz * dz < (item.r + 2.4) * (item.r + 2.4)) blocked = true;
+      }
+      if (!blocked) break;
+      px += 2.2;
+      pz += 1.3;
+    }
+    return { x: px, z: pz };
+  }
+
+  function makeCallsign(name, card) {
+    const wool = palette[UNIFORM[card.uniform] || "olive"] || palette.ink;
+    const map = callsignTexture(name, palette.ink, palette.paper, wool);
+    const mat = new THREE.SpriteMaterial({ map, depthTest: true, depthWrite: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(0, 2.62, 0);
+    sprite.scale.set(2.3, 0.58, 1);
+    sprite.center.set(0.5, 0);
+    sprite.layers.set(1);
+    return { sprite, mat, map };
+  }
+
+  function killRemoteVisual(remote) {
+    const already = !remote.alive;
+    remote.alive = false;
+    remote.hp = 0;
+    remote.speed = 0;
+    if (already) return;
+    remote.flash.value = 0.65;
+    remote.turret.rotation.z = 0.22;
+    remote.mats.body.uniforms.uColor.value.set(palette.charcoal);
+    remote.mats.body.uniforms.uColorB.value.set(palette.rust);
+  }
+
+  function reviveRemote(remote) {
+    remote.alive = true;
+    remote.turret.rotation.z = 0;
+    remote.mats.body.uniforms.uColor.value.set(palette[remote.spec.a]);
+    remote.mats.body.uniforms.uColorB.value.set(palette[remote.spec.b]);
+  }
+
+  function spawnRemote(id, card) {
+    const spec = CAMO[card.camo] || CAMO.field;
+    const mats = makePaint(palette[spec.a], palette[spec.b], spec.mix);
+    const parts = createTank({ mats });
+    const plate = makeCallsign(card.name, card);
+    parts.tilt.add(plate.sprite);
+    scene.add(parts.root);
+    const spot = pickSpawn(id, []);
+    const placed = openGround(spot.x, spot.z);
+    const remote = {
+      ...parts,
+      mats,
+      spec,
+      plate,
+      remote: true,
+      id,
+      name: card.name,
+      camo: card.camo,
+      x: placed.x,
+      z: placed.z,
+      yaw: spot.yaw,
+      turretYaw: spot.yaw,
+      gunPitch: 0,
+      speed: 0,
+      dist: 0,
+      hp: 100,
+      alive: true,
+      safe: true,
+      n: 0,
+      credited: -1,
+      flash: mats.flash,
+      buf: createPoseBuffer(),
+    };
+    pushPose(remote.buf, {
+      t: performance.now(),
+      x: placed.x,
+      z: placed.z,
+      yaw: spot.yaw,
+      turret: spot.yaw,
+      pitch: 0,
+      speed: 0,
+    });
+    remotes.set(id, remote);
+    const pending = pendingPoses.get(id);
+    if (pending) {
+      pendingPoses.delete(id);
+      applyPose(remote, pending);
+    }
+    plant(remote);
+  }
+
+  function removeRemote(id) {
+    const remote = remotes.get(id);
+    if (!remote) return;
+    scene.remove(remote.root);
+    disposeMats(remote.mats);
+    if (remote.plate) {
+      remote.plate.map.dispose();
+      remote.plate.mat.dispose();
+    }
+    remotes.delete(id);
+    pendingPoses.delete(id);
+  }
+
+  function clearRemotes() {
+    dropIds.length = 0;
+    for (const id of remotes.keys()) dropIds.push(id);
+    for (let i = 0; i < dropIds.length; i++) removeRemote(dropIds[i]);
+  }
+
+  function applyRoster(list) {
+    liveIds.length = 0;
+    for (let i = 0; i < list.length; i++) {
+      const entry = list[i];
+      if (!entry || typeof entry.id !== "string") continue;
+      const card = cardWire(entry.card || entry);
+      names.set(entry.id, card.name);
+      if (entry.id === selfId) continue;
+      liveIds.push(entry.id);
+      const existing = remotes.get(entry.id);
+      if (!existing) spawnRemote(entry.id, card);
+      else if (existing.name !== card.name || existing.camo !== card.camo) {
+        removeRemote(entry.id);
+        spawnRemote(entry.id, card);
+      }
+    }
+    dropIds.length = 0;
+    for (const id of remotes.keys()) {
+      if (liveIds.indexOf(id) === -1) dropIds.push(id);
+    }
+    for (let i = 0; i < dropIds.length; i++) removeRemote(dropIds[i]);
+  }
+
+  function applyPose(remote, msg) {
+    const n = msg.n | 0;
+    if (n && remote.n && n < remote.n) return;
+    const x = finite(msg.x, -80, 80, remote.x);
+    const z = finite(msg.z, -80, 80, remote.z);
+    const yaw = finite(msg.w, -20, 20, remote.yaw);
+    const turret = finite(msg.t, -20, 20, yaw);
+    const pitch = finite(msg.p, -0.52, 0.24, 0);
+    const speed = finite(msg.s, -8, 12, 0);
+    const hp = finite(msg.h, 0, 100, remote.hp);
+    if (n > remote.n) {
+      remote.n = n;
+      resetPoseBuffer(remote.buf);
+    }
+    remote.hp = hp;
+    remote.safe = msg.g === 1;
+    if (hp <= 0) killRemoteVisual(remote);
+    else if (!remote.alive) reviveRemote(remote);
+    pushPose(remote.buf, { t: performance.now(), x, z, yaw, turret, pitch, speed });
+  }
+
+  function rememberHit(key) {
+    for (let i = 0; i < seenHits.length; i++) {
+      if (seenHits[i] === key) return false;
+    }
+    seenHits.push(key);
+    if (seenHits.length > 48) seenHits.shift();
+    return true;
+  }
+
+  function beginRespawn(byId) {
+    if (!mp || respawnT > 0) return;
+    player.hp = 0;
+    player.speed = 0;
+    respawnT = 3.2;
+    banner = "BREWED UP";
+    bannerT = 3.2;
+    const who = names.get(byId);
+    say(who ? who + " landed it" : "Hull failed");
+    audio.boom();
+    emitEvt({ k: "down", by: byId || "", n: lifeN });
+  }
+
+  function doRespawn() {
+    respawnT = 0;
+    lifeN += 1;
+    occupiedScratch.length = 0;
+    for (const remote of remotes.values()) {
+      if (remote.alive) occupiedScratch.push(remote);
+    }
+    const spot = pickSpawn(selfId + ":" + lifeN, occupiedScratch);
+    const placed = openGround(spot.x, spot.z);
+    player.x = placed.x;
+    player.z = placed.z;
+    player.yaw = spot.yaw;
+    player.turretYaw = spot.yaw;
     player.gunPitch = 0;
     player.speed = 0;
     player.vx = 0;
@@ -401,20 +705,215 @@ export function createGame(canvas, palette, hooks) {
     player.hp = 100;
     player.ammo = 18;
     player.reload = 0;
+    player.flash.value = 0;
+    safeT = 1.5;
+    banner = "BACK ON THE ACRE";
+    bannerT = 1.5;
+    emitEvt({
+      k: "up",
+      n: lifeN,
+      x: round2(player.x),
+      z: round2(player.z),
+      w: round3(player.yaw),
+    });
+  }
+
+  function dropVisual(from, shellId) {
+    for (let i = shells.length - 1; i >= 0; i--) {
+      const shell = shells[i];
+      if (shell.visual && shell.from === from && shell.shellId === shellId) {
+        scene.remove(shell.group);
+        shells.splice(i, 1);
+      }
+    }
+  }
+
+  function applyIncomingHit(evt) {
+    if (!player || player.hp <= 0 || safeT > 0) return;
+    const key = String(evt.id) + ":" + (evt.shell | 0);
+    if (!rememberHit(key)) return;
+    const dmg = clampDamage(evt.dmg);
+    if (dmg <= 0) return;
+    const plate = evt.plate === "front" || evt.plate === "rear" ? evt.plate : "side";
+    player.hp -= dmg;
+    player.flash.value = 1;
+    hooks.onHit();
+    kick(1);
+    audio.clank();
+    say("Hull " + plateWords(plate));
+    if (player.hp <= 0) {
+      player.hp = 0;
+      beginRespawn(evt.id);
+    }
+  }
+
+  function applyEvt(evt) {
+    if (!evt || evt.id === selfId) return;
+    if (evt.k === "fire") {
+      const remote = remotes.get(evt.id);
+      if (!remote || !remote.alive) return;
+      const vx = finite(evt.vx, -90, 90, 0);
+      const vy = finite(evt.vy, -90, 90, 0);
+      const vz = finite(evt.vz, -90, 90, 0);
+      if (vx === 0 && vy === 0 && vz === 0) return;
+      pings.push({ x: remote.x, z: remote.z, life: 1.2 });
+      audio.shot();
+      shells.push({
+        pos: {
+          x: finite(evt.x, -120, 120, remote.x),
+          y: finite(evt.y, -5, 40, 1.4),
+          z: finite(evt.z, -120, 120, remote.z),
+        },
+        vel: { x: vx, y: vy, z: vz },
+        life: GUN.life,
+        owner: evt.id,
+        spec: GUN,
+        group: makeShellGroup(evt.id),
+        whistled: false,
+        visual: true,
+        shellId: evt.shell | 0,
+        from: evt.id,
+      });
+      return;
+    }
+    if (evt.k === "boom" || evt.k === "hit") {
+      dropVisual(evt.id, evt.shell | 0);
+      if (Number.isFinite(Number(evt.x))) {
+        spawnPuff({
+          x: finite(evt.x, -120, 120, 0),
+          y: finite(evt.y, -5, 40, 1),
+          z: finite(evt.z, -120, 120, 0),
+        }, evt.k === "hit" ? 1.6 : 1.15);
+      }
+      if (evt.k === "hit") {
+        const remote = evt.to ? remotes.get(evt.to) : null;
+        if (remote) remote.flash.value = 1;
+        if (evt.to === selfId) applyIncomingHit(evt);
+      }
+      return;
+    }
+    if (evt.k === "down") {
+      const remote = remotes.get(evt.id);
+      const life = evt.n | 0;
+      if (!remote) return;
+      if (life && remote.n && life < remote.n) return;
+      killRemoteVisual(remote);
+      if (evt.by === selfId && remote.credited !== life) {
+        remote.credited = life;
+        score += 100;
+        if (player) player.kills += 1;
+        markedT = 0.18;
+        say((remote.name || "Tank") + " down");
+        audio.boom();
+      }
+      return;
+    }
+    if (evt.k === "up") {
+      const remote = remotes.get(evt.id);
+      if (!remote) return;
+      const life = evt.n | 0;
+      if (life && remote.n && life < remote.n) return;
+      if (life) remote.n = life;
+      const x = finite(evt.x, -80, 80, remote.x);
+      const z = finite(evt.z, -80, 80, remote.z);
+      const yaw = finite(evt.w, -20, 20, remote.yaw);
+      remote.hp = 100;
+      remote.safe = true;
+      resetPoseBuffer(remote.buf);
+      pushPose(remote.buf, { t: performance.now(), x, z, yaw, turret: yaw, pitch: 0, speed: 0 });
+      remote.x = x;
+      remote.z = z;
+      remote.yaw = yaw;
+      remote.turretYaw = yaw;
+      remote.gunPitch = 0;
+      remote.speed = 0;
+      reviveRemote(remote);
+    }
+  }
+
+  function flushEarly() {
+    const queued = earlyEvt.splice(0, earlyEvt.length);
+    for (let i = 0; i < queued.length; i++) applyEvt(queued[i]);
+  }
+
+  function ingestPose(msg) {
+    if (!msg || typeof msg.id !== "string" || !msg.id || msg.id === selfId) return;
+    const remote = remotes.get(msg.id);
+    if (!remote) {
+      pendingPoses.set(msg.id, msg);
+      if (pendingPoses.size > 16) {
+        const first = pendingPoses.keys().next().value;
+        pendingPoses.delete(first);
+      }
+      return;
+    }
+    applyPose(remote, msg);
+  }
+
+  function ingestEvt(evt) {
+    if (!evt || evt.id === selfId) return;
+    if (!mp || !player || phase === "menu") {
+      if (earlyEvt.length < 12) earlyEvt.push(evt);
+      return;
+    }
+    applyEvt(evt);
+  }
+
+  function syncRoster(list) {
+    wantedRoster = Array.isArray(list) ? list : [];
+    if (!mp || !player || !scene) return;
+    applyRoster(wantedRoster);
+  }
+
+  function resetMatch() {
+    clearShells();
+    score = 0;
+    recoil = 0;
+    pings.length = 0;
+    calloutText = "";
+    calloutT = 0;
+    markedT = 0;
+    player.speed = 0;
+    player.vx = 0;
+    player.vz = 0;
+    player.hp = 100;
+    player.ammo = 18;
+    player.reload = 0;
+    player.gunPitch = 0;
     player.dist = 0;
     player.shots = 0;
     player.hits = 0;
     player.kills = 0;
     player.flash.value = 0;
-    recoil = 0;
-    pings.length = 0;
+    if (mp) {
+      clearEnemies();
+      safeT = 1.5;
+      respawnT = 0;
+      poseAcc = POSE_DT;
+      const spot = pickSpawn(selfId, []);
+      const placed = openGround(spot.x, spot.z);
+      player.x = placed.x;
+      player.z = placed.z;
+      player.yaw = spot.yaw;
+      player.turretYaw = spot.yaw;
+      banner = "ROOM " + roomCode;
+      bannerT = 1.8;
+      spawnT = 0;
+      hintT = 6.5;
+      plant(player);
+      return;
+    }
+    clearEnemies();
+    wave = 1;
+    idSeq = 1;
+    player.x = 0;
+    player.z = 10;
+    player.yaw = 0;
+    player.turretYaw = 0;
     banner = "WAVE I";
     bannerT = 1.8;
     spawnT = 0;
-    calloutText = "";
-    calloutT = 0;
     hintT = 5.5;
-    markedT = 0;
     spawnWave(1);
     plant(player);
   }
@@ -507,6 +1006,7 @@ export function createGame(canvas, palette, hooks) {
 
   function resolveMove(body, radius) {
     const bodies = [player, ...enemies];
+    for (const remote of remotes.values()) bodies.push(remote);
     for (let pass = 0; pass < 2; pass++) {
       for (const item of obstacles) {
         if (!item.blocksMove) continue;
@@ -640,7 +1140,8 @@ export function createGame(canvas, palette, hooks) {
       }, 1.8);
     }
     const inherit = owner === "player" ? { x: player.vx, z: player.vz } : { x: 0, z: 0 };
-    shells.push({
+    const shellId = owner === "player" ? shellSeq++ : 0;
+    const fired = {
       pos: { x: pos.x, y: pos.y, z: pos.z },
       vel: {
         x: dir.x * spec.speed + inherit.x,
@@ -652,7 +1153,23 @@ export function createGame(canvas, palette, hooks) {
       spec,
       group: makeShellGroup(owner),
       whistled: false,
-    });
+      visual: false,
+      shellId,
+      from: owner,
+    };
+    shells.push(fired);
+    if (mp && owner === "player") {
+      emitEvt({
+        k: "fire",
+        shell: shellId,
+        x: round2(fired.pos.x),
+        y: round2(fired.pos.y),
+        z: round2(fired.pos.z),
+        vx: round2(fired.vel.x),
+        vy: round2(fired.vel.y),
+        vz: round2(fired.vel.z),
+      });
+    }
   }
 
   function tryFirePlayer() {
@@ -677,8 +1194,10 @@ export function createGame(canvas, palette, hooks) {
       if (!best || t < best.t) best = { t, kind, ref };
     };
     const tanks = [player, ...enemies];
+    for (const remote of remotes.values()) tanks.push(remote);
     for (const tank of tanks) {
       if (!tank || tank.id === owner) continue;
+      if (tank.remote && (!tank.alive || tank.safe)) continue;
       const h = heightAt(tank.x, tank.z);
       const hull = segmentHitSphere(p0, p1, { x: tank.x, y: h + 0.9, z: tank.z }, 1.32);
       const top = segmentHitSphere(p0, p1, { x: tank.x, y: h + 1.65, z: tank.z }, 0.78);
@@ -731,6 +1250,24 @@ export function createGame(canvas, palette, hooks) {
     }
     const armor = armorFactor(hullForward(tank.yaw), shell.vel);
     const dmg = Math.max(1, Math.round(shell.spec.damage * armor.mul));
+    if (tank.remote) {
+      player.hits += 1;
+      markedT = 0.14;
+      tank.flash.value = 1;
+      say("Hull " + plateWords(armor.plate));
+      audio.clank();
+      emitEvt({
+        k: "hit",
+        to: tank.id,
+        shell: shell.shellId,
+        dmg,
+        plate: armor.plate,
+        x: round2(point.x),
+        y: round2(point.y),
+        z: round2(point.z),
+      });
+      return;
+    }
     tank.hp -= dmg;
     tank.flash.value = 1;
     if (tank.id === "player") {
@@ -740,7 +1277,8 @@ export function createGame(canvas, palette, hooks) {
       say("Hull " + plateWords(armor.plate));
       if (tank.hp <= 0) {
         tank.hp = 0;
-        lose();
+        if (mp) beginRespawn("rook");
+        else lose();
       }
       return;
     }
@@ -762,41 +1300,57 @@ export function createGame(canvas, palette, hooks) {
       pings[i].life -= dt;
       if (pings[i].life <= 0) pings.splice(i, 1);
     }
-    if (spawnT > 0) {
+    if (!mp && spawnT > 0) {
       spawnT -= dt;
       if (spawnT <= 0) spawnWave(wave);
     }
 
-    applyLook();
-    const prevReload = player.reload;
-    player.reload = Math.max(0, player.reload - dt);
-    if (prevReload > 0 && player.reload === 0) audio.clank();
-    const turn = (keys.has("KeyA") ? 1 : 0) - (keys.has("KeyD") ? 1 : 0);
-    const rate = 1.32 * (0.4 + 0.6 * (1 - Math.min(1, Math.abs(player.speed) / 9)));
-    player.yaw += turn * rate * dt;
-    if (keys.has("KeyW")) player.speed = Math.min(9, player.speed + 16 * dt);
-    else if (keys.has("KeyS")) player.speed = Math.max(-5.2, player.speed - 18 * dt);
-    else player.speed *= Math.max(0, 1 - dt * 3.5);
-    const moved = hullForward(player.yaw);
-    player.x += moved.x * player.speed * dt;
-    player.z += moved.z * player.speed * dt;
-    player.dist += Math.abs(player.speed) * dt;
-    player.vx = moved.x * player.speed;
-    player.vz = moved.z * player.speed;
-    resolveMove(player, 1.7);
-    if (Math.abs(player.speed) > 2.4) {
-      dustT -= dt;
-      if (dustT <= 0) {
-        dustT = 0.16;
-        spawnPuff({
-          x: player.x - moved.x * 1.7,
-          y: heightAt(player.x, player.z) + 0.25,
-          z: player.z - moved.z * 1.7,
-        }, 0.7);
+    if (phase === "playing") {
+      applyLook();
+      const prevReload = player.reload;
+      player.reload = Math.max(0, player.reload - dt);
+      if (prevReload > 0 && player.reload === 0 && player.hp > 0) audio.clank();
+      if (player.hp > 0) {
+        const turn = (keys.has("KeyA") ? 1 : 0) - (keys.has("KeyD") ? 1 : 0);
+        const rate = 1.32 * (0.4 + 0.6 * (1 - Math.min(1, Math.abs(player.speed) / 9)));
+        player.yaw += turn * rate * dt;
+        if (keys.has("KeyW")) player.speed = Math.min(9, player.speed + 16 * dt);
+        else if (keys.has("KeyS")) player.speed = Math.max(-5.2, player.speed - 18 * dt);
+        else player.speed *= Math.max(0, 1 - dt * 3.5);
+        const moved = hullForward(player.yaw);
+        player.x += moved.x * player.speed * dt;
+        player.z += moved.z * player.speed * dt;
+        player.dist += Math.abs(player.speed) * dt;
+        player.vx = moved.x * player.speed;
+        player.vz = moved.z * player.speed;
+        if (Math.abs(player.speed) > 2.4) {
+          dustT -= dt;
+          if (dustT <= 0) {
+            dustT = 0.16;
+            spawnPuff({
+              x: player.x - moved.x * 1.7,
+              y: heightAt(player.x, player.z) + 0.25,
+              z: player.z - moved.z * 1.7,
+            }, 0.7);
+          }
+        }
+      } else {
+        player.speed = 0;
+        player.vx = 0;
+        player.vz = 0;
       }
     }
-    player.barrelPivot.position.z = recoil * 0.16;
-    recoil = Math.max(0, recoil - dt * 3.5);
+    if (mp && player.hp <= 0 && respawnT > 0) {
+      respawnT -= dt;
+      if (respawnT <= 0) doRespawn();
+    }
+    if (mp && safeT > 0) safeT = Math.max(0, safeT - dt);
+    if (mp) stepRemotes(dt);
+    if (phase === "playing" && player.hp > 0) resolveMove(player, 1.7);
+    if (phase === "playing") {
+      player.barrelPivot.position.z = recoil * 0.16;
+      recoil = Math.max(0, recoil - dt * 3.5);
+    }
 
     const ctx = {
       player,
@@ -819,38 +1373,45 @@ export function createGame(canvas, palette, hooks) {
 
     for (let i = shells.length - 1; i >= 0; i--) {
       const shell = shells[i];
+      if (shell.visual) {
+        integrateShell(shell, dt, shell.spec.gravity);
+        if (shell.life <= 0 || shell.pos.y < -6) {
+          scene.remove(shell.group);
+          shells.splice(i, 1);
+          continue;
+        }
+        whistleShell(shell);
+        placeShell(shell);
+        continue;
+      }
       const prev = { x: shell.pos.x, y: shell.pos.y, z: shell.pos.z };
       integrateShell(shell, dt, shell.spec.gravity);
       const hit = queryHit(prev, shell.pos, shell.owner);
       if (hit || shell.life <= 0) {
         if (hit) resolveHit(hit, shell, prev);
+        else if (mp && shell.owner === "player") {
+          emitEvt({
+            k: "boom",
+            shell: shell.shellId,
+            x: round2(shell.pos.x),
+            y: round2(shell.pos.y),
+            z: round2(shell.pos.z),
+          });
+        }
         scene.remove(shell.group);
         shells.splice(i, 1);
         continue;
       }
-      if (shell.owner !== "player" && !shell.whistled && player.hp > 0) {
-        const dx = shell.pos.x - player.x;
-        const dz = shell.pos.z - player.z;
-        const dy = shell.pos.y - (heightAt(player.x, player.z) + 1.4);
-        if (dx * dx + dz * dz < 14 && Math.abs(dy) < 2.2) {
-          shell.whistled = true;
-          audio.whistle();
-        }
-      }
-      shell.group.position.set(shell.pos.x, shell.pos.y, shell.pos.z);
-      const speed2 = shell.vel.x ** 2 + shell.vel.y ** 2 + shell.vel.z ** 2;
-      if (speed2 > 1) {
-        shell.group.lookAt(
-          shell.pos.x + shell.vel.x,
-          shell.pos.y + shell.vel.y,
-          shell.pos.z + shell.vel.z,
-        );
-      }
+      whistleShell(shell);
+      placeShell(shell);
     }
 
-    if (phase !== "playing") return;
+    if (phase !== "playing" && !(mp && phase === "paused")) return;
     plant(player);
     for (const rook of enemies) plant(rook);
+    if (mp) {
+      for (const remote of remotes.values()) plant(remote);
+    }
     for (const body of [player, ...enemies]) {
       body.flash.value = Math.max(0, body.flash.value - dt * 3.2);
     }
@@ -882,7 +1443,10 @@ export function createGame(canvas, palette, hooks) {
     const jy = frac(Math.sin(step * 78.233) * 24634.6345);
     const kickAmt = shake * shake;
     camera.position.set((jx - 0.5) * kickAmt * 0.055, (jy - 0.5) * kickAmt * 0.04, 0);
-    audio.engine(Math.min(1, Math.abs(player.speed) / 9));
+    if (phase === "playing") {
+      audio.engine(Math.min(1, Math.abs(player.speed) / 9));
+      sendPose(dt);
+    } else audio.engine(0);
     if (motion) {
       const t = performance.now() / 1000;
       motion.clouds.position.x = Math.sin(t * 0.04) * 6;
@@ -900,6 +1464,9 @@ export function createGame(canvas, palette, hooks) {
     }
     for (const rook of enemies) {
       blips.push({ x: rook.x, z: rook.z, kind: rook.hp > 0 ? "rook" : "wreck" });
+    }
+    for (const remote of remotes.values()) {
+      blips.push({ x: remote.x, z: remote.z, kind: remote.alive ? "foe" : "wreck" });
     }
     return {
       hp: player ? player.hp : 0,
@@ -923,6 +1490,7 @@ export function createGame(canvas, palette, hooks) {
       fps,
       draws,
       showFps,
+      room: mp ? roomCode : "",
     };
   }
 
@@ -937,7 +1505,7 @@ export function createGame(canvas, palette, hooks) {
       fpsFrames = 0;
       fpsStamp = now;
     }
-    if (phase === "playing" && player) update(dt);
+    if (player && (phase === "playing" || (mp && phase === "paused"))) update(dt);
     else if (audio) audio.engine(0);
     if (phase !== "menu" && renderer && player && ink) {
       const stats = ink.render(scene, camera);
@@ -961,16 +1529,27 @@ export function createGame(canvas, palette, hooks) {
       ensureWorld();
       if (ink) ink.render(scene, camera);
     },
-    start(card) {
+    start(card, session) {
       ensureWorld();
       audio.unlock();
       audio.setEnabled(card.sound !== false);
       sensitivity = card.sensitivity;
       hooks.card = card;
       hooks.name = card.name || "Unnamed";
+      mp = Boolean(session && session.id && session.room);
+      selfId = mp ? session.id : "";
+      roomCode = mp ? session.room : "";
+      shellSeq = 1;
+      seenHits.length = 0;
+      poseAcc = POSE_DT;
+      lifeN = 1;
+      safeT = mp ? 1.5 : 0;
+      respawnT = 0;
       rebuildPlayer(card);
+      if (mp) applyRoster(wantedRoster);
       resetMatch();
       phase = "playing";
+      flushEarly();
       loop();
       hooks.onPhase("playing", summary());
     },
@@ -986,10 +1565,22 @@ export function createGame(canvas, palette, hooks) {
       hooks.onPhase("playing", summary());
     },
     stopToMenu() {
+      const wasMp = mp;
       phase = "menu";
       zoomHold = false;
       releaseLock();
       if (audio) audio.engine(0);
+      if (wasMp) {
+        mp = false;
+        roomCode = "";
+        selfId = "";
+        clearRemotes();
+        names.clear();
+        pendingPoses.clear();
+        earlyEvt.length = 0;
+        wantedRoster = [];
+        if (hooks.onLeave) hooks.onLeave();
+      }
       hooks.onPhase("menu");
     },
     setSensitivity(value) {
@@ -1006,7 +1597,60 @@ export function createGame(canvas, palette, hooks) {
       player.hp = Math.max(0, player.hp - amount);
       player.flash.value = 1;
       hooks.onHit();
-      if (player.hp <= 0) lose();
+      if (player.hp <= 0) {
+        if (mp) beginRespawn("drill");
+        else lose();
+      }
+    },
+    ingestPose,
+    ingestEvt,
+    syncRoster,
+    noteWire() {
+      if (!mp || phase === "menu") return;
+      banner = "WIRE DOWN";
+      bannerT = 2.2;
+    },
+    isMultiplayer() {
+      return mp;
+    },
+    roomCode() {
+      return roomCode;
+    },
+    aim(yaw, pitch) {
+      if (!player) return;
+      player.turretYaw = yaw;
+      if (pitch != null) player.gunPitch = pitch;
+      plant(player);
+    },
+    fire() {
+      tryFirePlayer();
+    },
+    place(x, z, yaw) {
+      if (!player) return;
+      player.x = x;
+      player.z = z;
+      if (yaw != null) {
+        player.yaw = yaw;
+        player.turretYaw = yaw;
+      }
+      plant(player);
+    },
+    remotes() {
+      const out = [];
+      for (const remote of remotes.values()) {
+        out.push({
+          id: remote.id,
+          name: remote.name,
+          x: remote.x,
+          z: remote.z,
+          hp: remote.hp,
+          alive: remote.alive,
+          safe: remote.safe,
+          yaw: remote.yaw,
+          turret: remote.turretYaw,
+        });
+      }
+      return out;
     },
     killRooks() {
       for (const rook of [...enemies]) {
@@ -1023,7 +1667,11 @@ export function createGame(canvas, palette, hooks) {
         px: player ? player.x : 0,
         pz: player ? player.z : 0,
         aim: player ? player.turretYaw : 0,
+        hits: player ? player.hits : 0,
         living: livingRooks(),
+        mp,
+        room: roomCode,
+        remoteCount: remotes.size,
         fps,
         draws,
         showFps,

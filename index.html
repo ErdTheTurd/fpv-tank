@@ -36,6 +36,12 @@
   <div id="hud" hidden>
     <canvas id="map" width="180" height="180"></canvas>
     <div id="wave-line">WAVE I   TALLY 0</div>
+    <aside id="room-slip" hidden>
+      <span class="k">Room</span>
+      <div id="room-code">----</div>
+      <div id="room-state">On the wire</div>
+      <ul id="room-roster"></ul>
+    </aside>
     <div id="banner"></div>
     <div id="callout"></div>
     <svg id="reticle" viewBox="-50 -50 100 100" aria-hidden="true">
@@ -108,8 +114,19 @@
         </div>
       </div>
       <footer class="foot">
-        <p class="controls-note">W and S drive. A and D swing the hull. The mouse lays the gun, separate from the tracks. Left click fires. Right click brings up the glass. Esc shuts the hatch.</p>
-        <button id="roll" class="go" type="button">Roll out</button>
+        <p class="controls-note">W and S drive. A and D swing the hull. The mouse lays the gun, separate from the tracks. Left click fires. Right click brings up the glass. Esc shuts the hatch. Play solo, or open a room and send the code.</p>
+        <div class="foot-actions">
+          <div class="roll-actions">
+            <button id="roll" class="go" type="button">Play solo</button>
+            <button id="create-room" class="go paper" type="button">Create room</button>
+          </div>
+          <div class="join-line">
+            <label class="lbl" for="room-code-input">Join</label>
+            <input id="room-code-input" type="text" maxlength="80" autocomplete="off" spellcheck="false" autocapitalize="characters" aria-label="Room code">
+            <button id="join-room" class="go paper" type="button">Join room</button>
+          </div>
+          <p id="wire-note" class="wire-note" hidden></p>
+        </div>
       </footer>
     </div>
     <div id="overlay" hidden></div>

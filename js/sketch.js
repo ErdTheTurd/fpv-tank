@@ -463,6 +463,29 @@ export function chalkTexture(label) {
   return tex;
 }
 
+export function callsignTexture(name, ink, paper, border) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 128;
+  const g = canvas.getContext("2d");
+  g.fillStyle = paper;
+  g.fillRect(0, 0, 512, 128);
+  g.strokeStyle = border || ink;
+  g.lineWidth = 10;
+  g.strokeRect(10, 10, 492, 108);
+  g.strokeStyle = ink;
+  g.lineWidth = 3;
+  g.strokeRect(18, 18, 476, 92);
+  g.fillStyle = ink;
+  g.font = "64px Allerta Stencil, sans-serif";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText((name || "UNNAMED").toUpperCase().slice(0, 12), 256, 68);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function serialTexture(name) {
   const canvas = document.createElement("canvas");
   canvas.width = 512;

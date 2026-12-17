@@ -469,6 +469,110 @@ input[type="range"] {
   padding-top: 12px;
 }
 
+.foot-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.roll-actions, .join-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.join-line .lbl { padding-top: 0; }
+
+#room-code-input {
+  width: 8.2ch;
+  font-size: 26px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+button.go.paper {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.wire-note {
+  margin: 0;
+  max-width: 380px;
+  text-align: right;
+  font-size: 18px;
+  color: var(--accent);
+}
+
+#room-slip {
+  position: absolute;
+  top: 78px;
+  right: 22px;
+  width: 228px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  padding: 8px 10px 8px;
+  transform: rotate(1.5deg);
+  pointer-events: none;
+}
+
+#room-code {
+  font-size: 28px;
+  letter-spacing: 0.16em;
+  line-height: 1;
+}
+
+#room-state {
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  margin-top: 3px;
+}
+
+#room-state.down { color: var(--accent); }
+
+#room-roster {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+#room-roster li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--pencil);
+  padding: 4px 0 2px;
+  font-size: 16px;
+}
+
+.room-fig {
+  width: 42px;
+  flex: none;
+  background: var(--paper);
+}
+
+.room-fig svg {
+  width: 42px;
+  height: auto;
+  display: block;
+}
+
+.room-link {
+  font-size: 14px;
+  letter-spacing: 0.03em;
+  word-break: break-all;
+  border-bottom: 1px solid var(--ink);
+  margin: 0 0 8px;
+}
+
 .controls-note {
   margin: 0;
   max-width: 560px;
@@ -596,4 +700,8 @@ body.hit-shake #hatch-layer { transform: translate(1px, -1px); }
   .row { grid-template-columns: 1fr; gap: 2px; }
   body { overflow: auto; }
   #screen { overflow: auto; }
+  .foot { flex-direction: column; align-items: stretch; }
+  .foot-actions, .roll-actions, .join-line { align-items: flex-start; justify-content: flex-start; }
+  .wire-note { text-align: left; }
+  #room-slip { top: 64px; right: 10px; width: 180px; }
 }
