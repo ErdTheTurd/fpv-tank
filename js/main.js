@@ -1,6 +1,7 @@
 import { createGame } from "./game.js";
 import { readPalette } from "./palette.js";
 import { DEFAULT_CARD, FIELDS, portraitMarkup, tankSketchMarkup } from "./portrait.js";
+import { cleanRoomInput, makeRoomCode, normalizeRoom, orderRoster } from "./room.js";
 
 const palette = readPalette();
 const canvas = document.querySelector("#view");
@@ -22,7 +23,19 @@ const splat = document.querySelector("#splat");
 const splatCtx = splat.getContext("2d");
 
 const ROMAN = ["", "I", "II", "III"];
+const playerId = crypto.randomUUID();
+const hintEl = document.querySelector("#hint");
+const hintSolo = hintEl.textContent;
+const roomSlip = document.querySelector("#room-slip");
+const roomCodeEl = document.querySelector("#room-code");
+const roomStateEl = document.querySelector("#room-state");
+const wireNote = document.querySelector("#wire-note");
+const roomInput = document.querySelector("#room-code-input");
 let card = loadCard();
+let net = null;
+let lastRoster = [];
+let rosterSig = "";
+let joining = false;
 let splatAlpha = 0;
 let portraitBucket = -1;
 let portraitName = "";
@@ -31,6 +44,15 @@ const game = createGame(canvas, palette, {
   onHud: updateHud,
   onPhase: showPhase,
   onHit: splashInk,
+  onPose(pose) {
+    if (net) net.sendPose(pose);
+  },
+  onEvt(evt) {
+    if (net) net.sendEvt(evt);
+  },
+  onLeave() {
+    dropRoom();
+  },
 });
 
 buildFields();
@@ -43,11 +65,38 @@ document.querySelector("#roll").addEventListener("click", () => {
   game.unlock();
   game.setSound(card.sound);
   game.setSensitivity(card.sensitivity);
+  hintEl.textContent = hintSolo;
   showBattle();
   game.start(card);
   const pending = canvas.requestPointerLock();
   if (pending && pending.catch) pending.catch(() => {});
 });
+
+document.querySelector("#create-room").addEventListener("click", () => {
+  enterRoom(makeRoomCode());
+});
+
+document.querySelector("#join-room").addEventListener("click", () => {
+  enterRoom(roomInput.value);
+});
+
+roomInput.addEventListener("input", () => {
+  const cleaned = cleanRoomInput(roomInput.value);
+  if (roomInput.value !== cleaned) roomInput.value = cleaned;
+  document.querySelector("#join-room").textContent = cleaned.length === 4 ? "Join " + cleaned : "Join room";
+});
+
+roomInput.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  enterRoom(roomInput.value);
+});
+
+const presetRoom = normalizeRoom(location.search);
+if (presetRoom) {
+  roomInput.value = presetRoom;
+  document.querySelector("#join-room").textContent = "Join " + presetRoom;
+}
 
 overlay.addEventListener("click", (event) => {
   const act = event.target.closest("[data-act]");
@@ -67,8 +116,12 @@ overlay.addEventListener("click", (event) => {
     game.restart();
     const pending = canvas.requestPointerLock();
     if (pending && pending.catch) pending.catch(() => {});
-  } else if (act.dataset.act === "menu") {
+  } else if (act.dataset.act === "menu" || act.dataset.act === "leave") {
     game.stopToMenu();
+  } else if (act.dataset.act === "copy") {
+    copyRoomLink(game.roomCode()).then((ok) => {
+      act.textContent = ok ? "Copied" : "Select the line";
+    });
   }
 });
 
@@ -126,6 +179,8 @@ function showPhase(phase, summary) {
     overlay.hidden = true;
     hud.hidden = true;
     hatch.hidden = true;
+    roomSlip.hidden = true;
+    hintEl.textContent = hintSolo;
     canvas.classList.add("back");
     document.body.classList.remove("zoomed", "reloading");
     applyCard();
@@ -150,7 +205,12 @@ function overlayMarkup(phase, summary) {
     result = "BREWED UP";
     note = "Hull failed on wave " + wave + ".";
   }
+  const roomCard = game.isMultiplayer()
+    ? `<p>Room ${esc(game.roomCode())}</p><p class="room-link">${esc(roomLink(game.roomCode()))}</p>`
+    : "";
   const resume = phase === "paused" ? `<button class="go" type="button" data-act="resume">Open hatch</button>` : "";
+  const copy = game.isMultiplayer() ? `<button class="alt" type="button" data-act="copy">Copy link</button>` : "";
+  const leave = game.isMultiplayer() ? `<button class="alt" type="button" data-act="leave">Leave room</button>` : "";
   const sens = phase === "paused"
     ? `<p>Sight <input id="pause-sens" type="range" min="60" max="400" value="${sensToSlider(card.sensitivity)}"> <span class="sens-read">${sensLabel(card.sensitivity)}</span></p>`
     : "";
@@ -158,6 +218,7 @@ function overlayMarkup(phase, summary) {
     <p class="kicker">After action</p>
     <h2>${result}</h2>
     <p>${note}</p>
+    ${roomCard}
     <dl>
       <div><dt>Unit</dt><dd>Cudgel</dd></div>
       <div><dt>Name</dt><dd>${name}</dd></div>
@@ -169,6 +230,8 @@ function overlayMarkup(phase, summary) {
     ${sens}
     <div class="actions">
       ${resume}
+      ${copy}
+      ${leave}
       <button class="alt" type="button" data-act="again">File again</button>
       <button class="go" type="button" data-act="menu">New card</button>
     </div>
@@ -245,7 +308,9 @@ function updateHud(state) {
   document.querySelector("#hull-num").textContent = String(Math.max(0, Math.ceil(state.hp)));
   document.querySelector("#rack-num").textContent = String(state.ammo).padStart(2, "0");
   document.querySelector("#rack-panel").classList.toggle("low", state.ammo <= 2);
-  document.querySelector("#wave-line").textContent = "WAVE " + (ROMAN[state.wave] || state.wave) + "   TALLY " + state.score;
+  document.querySelector("#wave-line").textContent = state.room
+    ? "ROOM " + state.room + "   TALLY " + state.score
+    : "WAVE " + (ROMAN[state.wave] || state.wave) + "   TALLY " + state.score;
   const banner = document.querySelector("#banner");
   banner.textContent = state.banner;
   banner.classList.toggle("show", Boolean(state.banner));
@@ -446,5 +511,158 @@ if (new URLSearchParams(location.search).has("drill")) {
     kill: () => game.killRooks(),
     state: () => game.getState(),
     start() { document.querySelector("#roll").click(); },
+    aim: (yaw, pitch) => game.aim(yaw, pitch),
+    fire: () => game.fire(),
+    place: (x, z, yaw) => game.place(x, z, yaw),
+    remotes: () => game.remotes(),
+    roster() {
+      return [...document.querySelectorAll("#room-roster li")].map((li) => li.textContent.trim());
+    },
   };
+}
+
+function showWire(text) {
+  if (!text) {
+    wireNote.hidden = true;
+    wireNote.textContent = "";
+    return;
+  }
+  wireNote.hidden = false;
+  wireNote.textContent = text;
+}
+
+function setBusy(on) {
+  document.querySelector("#roll").disabled = on;
+  document.querySelector("#create-room").disabled = on;
+  document.querySelector("#join-room").disabled = on;
+  roomInput.disabled = on;
+}
+
+function roomLink(code) {
+  const url = new URL(location.href);
+  url.searchParams.set("room", code);
+  url.hash = "";
+  return url.origin + url.pathname + url.search;
+}
+
+async function copyRoomLink(code) {
+  try {
+    await navigator.clipboard.writeText(roomLink(code));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function paintRoster(list) {
+  const ordered = orderRoster(list, playerId);
+  let sig = "";
+  for (let i = 0; i < ordered.length; i++) {
+    const person = ordered[i];
+    const drawn = person.card;
+    sig += person.id + drawn.name + drawn.camo + drawn.face + drawn.skin + drawn.hair + drawn.hairColor + drawn.helmet + drawn.uniform + drawn.insignia + "|";
+  }
+  if (sig === rosterSig) return;
+  rosterSig = sig;
+  const host = document.querySelector("#room-roster");
+  host.replaceChildren();
+  for (let i = 0; i < ordered.length; i++) {
+    const person = ordered[i];
+    const li = document.createElement("li");
+    const fig = document.createElement("div");
+    fig.className = "room-fig";
+    const uid = "r" + person.id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12);
+    fig.innerHTML = portraitMarkup(person.card, palette, { uid, hp: 100 });
+    const name = document.createElement("span");
+    name.textContent = person.id === playerId ? person.name + " (you)" : person.name;
+    li.append(fig, name);
+    host.appendChild(li);
+  }
+}
+
+function dropRoom() {
+  roomSlip.hidden = true;
+  roomStateEl.textContent = "On the wire";
+  roomStateEl.classList.remove("down");
+  hintEl.textContent = hintSolo;
+  showWire("");
+  rosterSig = "";
+  const url = new URL(location.href);
+  url.searchParams.delete("room");
+  history.replaceState(null, "", url.pathname + url.search);
+  const current = net;
+  if (current) current.leave();
+}
+
+async function ensureNet() {
+  if (net) return net;
+  const mod = await import("./net.js");
+  net = mod.createNet({
+    onStatus(status) {
+      if (status === "live") {
+        roomStateEl.textContent = "On the wire";
+        roomStateEl.classList.remove("down");
+        return;
+      }
+      roomStateEl.textContent = "Wire down";
+      roomStateEl.classList.add("down");
+      game.noteWire();
+    },
+    onRoster(list) {
+      lastRoster = list;
+      paintRoster(list);
+      game.syncRoster(list);
+    },
+    onPose(msg) {
+      game.ingestPose(msg);
+    },
+    onEvt(msg) {
+      game.ingestEvt(msg);
+    },
+  });
+  return net;
+}
+
+async function enterRoom(raw) {
+  const room = normalizeRoom(raw);
+  if (!room) {
+    showWire("Room codes are four marks, like K7NP.");
+    return;
+  }
+  if (navigator.onLine === false) {
+    showWire("You are offline. The acre is still here.");
+    return;
+  }
+  if (joining) return;
+  joining = true;
+  setBusy(true);
+  showWire("Calling the wire.");
+  try {
+    const wire = await ensureNet();
+    saveCard();
+    await wire.join(room, playerId, card);
+    const url = new URL(location.href);
+    url.searchParams.set("room", room);
+    history.replaceState(null, "", url.pathname + url.search);
+    game.unlock();
+    game.setSound(card.sound);
+    game.setSensitivity(card.sensitivity);
+    hintEl.textContent = "W S drive. A D hull. Mouse lays the gun. Click fires. Esc shuts the hatch, where the room code can be copied.";
+    roomCodeEl.textContent = room;
+    roomStateEl.textContent = "On the wire";
+    roomStateEl.classList.remove("down");
+    game.start(card, { id: playerId, room });
+    showBattle();
+    roomSlip.hidden = false;
+    paintRoster(lastRoster);
+    showWire("");
+    const pending = canvas.requestPointerLock();
+    if (pending && pending.catch) pending.catch(() => {});
+  } catch {
+    showWire("The wire did not answer. The acre is still here.");
+    if (net) await net.leave();
+  } finally {
+    joining = false;
+    setBusy(false);
+  }
 }

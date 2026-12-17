@@ -1,10 +1,14 @@
 # FPV Tank
 
-A first-person tank fight in a sketchbook. You sit in the Cudgel, a made-up light tank, and fight Rook tanks across Red Acre. There is no server and no build step. The page is static and can be hosted on GitHub Pages.
+A first-person tank fight in a sketchbook. You sit in the Cudgel, a made-up light tank, and fight Rook tanks across Red Acre. Solo play is entirely in the browser. A room uses Supabase Realtime (broadcast and presence only, no tables) so other commanders can share the acre. There is no build step. The page is static and can be hosted on GitHub Pages.
 
 ## Play
 
-Open the field card and draw your commander: name, face, skin, hair, cover, wool, mark, and the Cudgel's paint. **Roll out.**
+Open the field card and draw your commander: name, face, skin, hair, cover, wool, mark, and the Cudgel's paint.
+
+**Play solo** rolls out against the Rooks, the same fight as before.
+
+**Create room** makes a four-mark code and puts `?room=CODE` on the link. **Join room** uses a code, or the link someone sent. In a room the other tanks are players. Shots, hits, and wrecks are shared. A brewed-up tank comes back after a short wait. Esc shuts the hatch, where the code can be copied and the room left. The slip on the glass lists who is present.
 
 | Key | What it does |
 | --- | --- |
